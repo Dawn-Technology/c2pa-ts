@@ -747,12 +747,13 @@ export class IdentityClaimsAggregationValidator {
     }
 
     validateRevocationStatus(credential: IdentityClaimsAggregationCredential): void {
-        // TODO Check credential status for revocation
+        // TODO Check credential status for revocation. Until a check is implemented,
+        // do not report the credential as not revoked.
         if (credential.credentialStatus) {
             this.result.addInformational(
-                ValidationStatusCode.IcaCredentialNotRevoked,
+                ValidationStatusCode.IcaRevocationUnsupported,
                 this.assertionLabel,
-                'Credential not revoked',
+                'Credential status present but revocation checking is not supported',
             );
         }
     }
