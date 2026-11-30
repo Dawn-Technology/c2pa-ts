@@ -245,12 +245,16 @@ export class IdentityAssertion extends Assertion {
         asset: Asset,
         identitySigners: IdentitySigner | IdentitySigner[],
     ): Promise<{ dataHashAssertion: DataHashAssertion; identityAssertion: IdentityAssertion | IdentityAssertion[] }> {
+        const signers: IdentitySigner[] = Array.isArray(identitySigners) ? identitySigners : [identitySigners];
+        if (signers.some(signer => signer.signatureType !== SignatureType.IdentityClaimsAggregation)) {
+            throw new Error('IdentityAssertion.create only supports identity claims aggregation signatures');
+        }
+
         // Create a data hash assertion (hard binding)
         const dataHashAssertion = DataHashAssertion.create('SHA-256');
         manifest.addAssertion(dataHashAssertion);
 
         const isSingleSigner = !Array.isArray(identitySigners);
-        const signers: IdentitySigner[] = isSingleSigner ? [identitySigners] : identitySigners;
         const identityAssertions: IdentityAssertion[] = [];
         for (const [i, identitySigner] of signers.entries()) {
             // Create an ICA (identity claims aggregation) assertion with placeholder values

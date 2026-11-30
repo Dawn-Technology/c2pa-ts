@@ -170,6 +170,30 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
     });
 });
 
+describe('IdentityAssertion.create signature type', function () {
+    it('rejects X.509 COSE signers before modifying the manifest', async function () {
+        const { signer } = await loadTestCertificate(TEST_CERTIFICATES[0]);
+        const manifestStore = new ManifestStore();
+        const manifest = manifestStore.createManifest({
+            assetFormat: 'image/jpeg',
+            instanceID: 'identity-signature-type-test',
+            defaultHashAlgorithm: 'SHA-256',
+            signer,
+        });
+        const asset = await JPEG.create(await fs.readFile(sourceFile));
+        const x509IdentitySigner = await loadIdentitySigner({
+            ...TEST_IDENTITIES[0],
+            sigType: SignatureType.X509Cose,
+        });
+
+        await assert.rejects(
+            IdentityAssertion.create(manifest, asset, x509IdentitySigner),
+            /only supports identity claims aggregation signatures/,
+        );
+        assert.equal(manifest.assertions?.assertions.length, 0);
+    });
+});
+
 describe('Identity Assertion with Multiple Roles', function () {
     let manifest: Manifest | undefined;
     const targetFileMultiRole = 'tests/fixtures/dawn-technology-icon-signed-multi-role.jpg';
