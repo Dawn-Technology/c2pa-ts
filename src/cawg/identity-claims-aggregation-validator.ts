@@ -67,7 +67,7 @@ export class IdentityClaimsAggregationValidator {
     async validateIcaCredential(): Promise<ValidationResult> {
         try {
             // Step 1: Parse COSE_Sign1 structure
-            const coseSign1 = await this.parseCoseSign1();
+            const coseSign1 = this.parseCoseSign1();
             if (!coseSign1) {
                 this.result.addError(
                     ValidationStatusCode.IcaInvalidCoseSign1,
@@ -134,7 +134,7 @@ export class IdentityClaimsAggregationValidator {
             }
 
             const didMethod = issuerDid.split(':')[1];
-            const issuerTrusted = await this.verifyIssuerTrust(issuerDid);
+            const issuerTrusted = this.verifyIssuerTrust(issuerDid);
             if (!issuerTrusted) {
                 this.result.addError(
                     ValidationStatusCode.IcaUntrustedIssuer,
@@ -213,7 +213,7 @@ export class IdentityClaimsAggregationValidator {
 
             // Step 10: Check revocation status
             if (credential.credentialStatus) {
-                await this.validateRevocationStatus(credential);
+                this.validateRevocationStatus(credential);
             }
 
             // Step 11: Verify binding to C2PA asset
@@ -355,14 +355,14 @@ export class IdentityClaimsAggregationValidator {
             carry >>= 8n;
         }
         // base64url-encode without padding
-        const x = btoa(String.fromCharCode(...bytes))
+        const x = btoa(String.fromCodePoint(...bytes))
             .replace(/\+/g, '-')
             .replace(/\//g, '_')
             .replace(/=/g, '');
         return { kty: 'OKP', crv: 'Ed25519', x };
     }
 
-    async verifyIssuerTrust(issuerDid: string): Promise<boolean> {
+    verifyIssuerTrust(issuerDid: string): boolean {
         const trustedIcaIssuers = (this.validationOptions?.trustedIcaIssuers ?? [])
             .map(did => did.trim())
             .filter(Boolean);
@@ -746,7 +746,7 @@ export class IdentityClaimsAggregationValidator {
         }
     }
 
-    async validateRevocationStatus(credential: IdentityClaimsAggregationCredential): Promise<void> {
+    validateRevocationStatus(credential: IdentityClaimsAggregationCredential): void {
         // TODO Check credential status for revocation
         if (credential.credentialStatus) {
             this.result.addInformational(
@@ -811,7 +811,7 @@ export class IdentityClaimsAggregationValidator {
         }
     }
 
-    async parseCoseSign1(): Promise<DecodedCoseSign1 | null> {
+    parseCoseSign1(): DecodedCoseSign1 | null {
         try {
             // COSE_Sign1 structure (RFC 8152):
             // [

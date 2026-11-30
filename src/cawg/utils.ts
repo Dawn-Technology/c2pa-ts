@@ -75,13 +75,6 @@ export function base64ToBytes(base64: string | Uint8Array | number[]): Uint8Arra
 }
 
 /**
- * Convert byte array to base64url string
- */
-export function bytesToBase64Url(bytes: Uint8Array): string {
-    return bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
-/**
  * Convert signer_payload to C2PA asset binding format for verifiable credentials
  * Converts CBOR byte strings to base64
  */
@@ -281,5 +274,5 @@ export function isEmptyOrMissing(data: Uint8Array | null | undefined): boolean {
  * Convert a private JWK to a public JWK by removing private key parameters
  */
 export function privateJwkToPublicJwk({ kty, crv, x, y, n, e }: JsonWebKey): JsonWebKey {
-    return { ...{ kty, crv, x, y, n, e } };
+    return { kty, crv, x, y, n, e };
 }

@@ -62,7 +62,7 @@ export class IdentityAssertionValidator {
      */
     async validateIdentityAssertion(): Promise<ValidationResult> {
         // Step 1: Verify hard binding assertion is included and correct
-        await this.validateHardBindingReference(this.assertion.signerPayload.referenced_assertions);
+        this.validateHardBindingReference(this.assertion.signerPayload.referenced_assertions);
 
         // Step 2: Validate required fields
         if (
@@ -126,7 +126,7 @@ export class IdentityAssertionValidator {
         }
 
         // Step 6: Verify referenced assertions exist in claim
-        await this.validateReferencedAssertions(payload.referenced_assertions);
+        this.validateReferencedAssertions(payload.referenced_assertions);
 
         // Step 7: Validate expected_partial_claim if present
         if (payload.expected_partial_claim) {
@@ -160,7 +160,7 @@ export class IdentityAssertionValidator {
     /**
      * Validate that all referenced assertions exist in the claim
      */
-    async validateReferencedAssertions(references: HashedUriMap[]): Promise<void> {
+    validateReferencedAssertions(references: HashedUriMap[]): void {
         for (const ref of references) {
             const claimAssertion = this.manifest.claim?.assertions?.find(assertion => assertion.uri === ref.url);
 
@@ -197,7 +197,7 @@ export class IdentityAssertionValidator {
     /**
      * Validate hard binding assertion reference
      */
-    async validateHardBindingReference(references: HashedUriMap[]): Promise<void> {
+    validateHardBindingReference(references: HashedUriMap[]): void {
         // Find hard binding assertions in references
         const hardBindingRefs = references.filter(ref => {
             const label = extractAssertionLabel(ref.url);
@@ -228,7 +228,7 @@ export class IdentityAssertionValidator {
             );
             return;
         }
-        const correctRef = hardBindingRefs.find(ref => {
+        const correctRef = hardBindingRefs.some(ref => {
             const expectedHardBinding = expectedHardBindings.find(binding => binding.uri === ref.url);
             return (
                 expectedHardBinding &&
@@ -249,8 +249,6 @@ export class IdentityAssertionValidator {
                 'Hard binding reference does not match the active manifest binding',
             );
         }
-
-        return;
     }
 
     /**
