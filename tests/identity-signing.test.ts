@@ -147,7 +147,8 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
                 assert.deepEqual(identityAssertion.signerPayload.role, [NamedActorRole.Creator]);
                 assert.equal(identityAssertion.signerPayload.referenced_assertions.length, 1);
 
-                const validationResult = await manifestStore.validate(asset);
+                const { validationOptions } = await loadTestCertificate(certificate);
+                const validationResult = await manifestStore.validate(asset, validationOptions);
 
                 // Check overall validity
                 assert.ok(validationResult.isValid, 'Validation result invalid');
