@@ -44,7 +44,7 @@ import {
 } from '@peculiar/x509';
 import { beforeEach, describe, it } from 'bun:test';
 import { JPEG } from '../src/asset';
-import { CoseAlgorithmIdentifier, LocalSigner, TrustList } from '../src/cose';
+import { CoseAlgorithmIdentifier, LocalSigner, ValidationOptions } from '../src/cose';
 import { SuperBox } from '../src/jumbf';
 import { DataHashAssertion, ManifestStore, ValidationResult } from '../src/manifest';
 import { LocalTimestampProvider } from '../src/rfc3161';
@@ -61,6 +61,9 @@ import {
 const sourceFile = 'tests/fixtures/trustnxt-icon.jpg';
 /** Path where the signed JPEG is temporarily written during a test (deleted afterwards). */
 const targetFile = 'tests/fixtures/trustnxt-icon-certificate-chain-signed.jpg';
+
+// Trust anchors passed to every validation in this file; reset before each test
+let validationOptions: ValidationOptions = {};
 
 /**
  * Performs the full sign-then-validate round-trip for a JPEG asset.
@@ -145,7 +148,7 @@ async function getValidationResult(
     assert.ok(targetManifest.signature, 'No signature found in manifest');
 
     // validate the asset against the store
-    const validationResult = await targetManifestStore.validate(targetAsset);
+    const validationResult = await targetManifestStore.validate(targetAsset, validationOptions);
 
     // delete test file, ignore the case it doesn't exist
     await fs.unlink(targetFile).catch(() => undefined);
@@ -252,7 +255,7 @@ async function getLeafExtensions(subjectPublicKey: CryptoKey, issuerPublicKey: C
 
 /**
  * Generates a self-signed ECDSA P-256 **root CA** certificate and registers it
- * as the sole trust anchor via {@link TrustList.setTrustAnchors}.
+ * as the sole trust anchor in {@link validationOptions}.
  *
  * @param partial          - Optional overrides merged into the certificate creation params
  *                           (e.g. `notBefore`, `notAfter`).
@@ -280,7 +283,7 @@ async function createRootCertificate(
         crypto,
     );
     if (setAsTrustAnchor) {
-        TrustList.setTrustAnchors([rootCert]);
+        validationOptions.trustAnchors = [rootCert];
     }
 
     return [rootKeys, rootCert];
@@ -392,6 +395,8 @@ describe('Certificate Chain Validation', () => {
     let intermediateKeys: CryptoKeyPair;
     let leafCert: X509Certificate;
     let leafKeys: CryptoKeyPair;
+    let timestampLeafCert: X509Certificate;
+    let timestampLeafKeys: CryptoKeyPair;
     let timestampProvider: LocalTimestampProvider;
     let signer: LocalSigner;
 
@@ -403,15 +408,24 @@ describe('Certificate Chain Validation', () => {
      */
     beforeEach(async () => {
         // Generate the default certificate chain: root → intermediate → leaf
+        validationOptions = {};
         [rootKeys, rootCert] = await createRootCertificate();
         [intermediateKeys, intermediateCert] = await createIntermediateCertificate(rootCert, rootKeys);
         [leafKeys, leafCert] = await createLeafCertificate(intermediateCert, intermediateKeys);
-
-        // Create a timestamp provider backed by the leaf certificate
-        timestampProvider = new LocalTimestampProvider(leafCert, await toPkcs8Bytes(leafKeys.privateKey), [
+        [timestampLeafKeys, timestampLeafCert] = await createLeafCertificate(
             intermediateCert,
-        ]);
-        TrustList.setTimestampTrustAnchors([rootCert]);
+            intermediateKeys,
+            undefined,
+            { ExtendedKeyUsageExtension: new ExtendedKeyUsageExtension([ExtendedKeyUsage.timeStamping], true) },
+        );
+
+        // Create a timestamp provider backed by a dedicated timestamping certificate
+        timestampProvider = new LocalTimestampProvider(
+            timestampLeafCert,
+            await toPkcs8Bytes(timestampLeafKeys.privateKey),
+            [intermediateCert],
+        );
+        validationOptions.timestampTrustAnchors = [rootCert];
 
         // Create a COSE signer backed by the leaf certificate (ES256 / P-256)
         signer = new LocalSigner(await toPkcs8Bytes(leafKeys.privateKey), CoseAlgorithmIdentifier.ES256, leafCert, [
@@ -432,11 +446,17 @@ describe('Certificate Chain Validation', () => {
         });
 
         it('should accept valid 2-level chain (root → leaf)', async () => {
-            const [directLeafKeys, directLeafCert] = await createLeafCertificate(rootCert, rootKeys); // Create a leaf certificate directly signed by the root
+            const [directLeafKeys, directLeafCert] = await createLeafCertificate(rootCert, rootKeys);
+            const [directTimestampKeys, directTimestampCert] = await createLeafCertificate(
+                rootCert,
+                rootKeys,
+                undefined,
+                { ExtendedKeyUsageExtension: new ExtendedKeyUsageExtension([ExtendedKeyUsage.timeStamping], true) },
+            );
             // Create timestamp provider
             const otherTimestampProvider = new LocalTimestampProvider(
-                directLeafCert,
-                await toPkcs8Bytes(directLeafKeys.privateKey),
+                directTimestampCert,
+                await toPkcs8Bytes(directTimestampKeys.privateKey),
                 [rootCert],
             );
             // Create a signer
@@ -456,13 +476,10 @@ describe('Certificate Chain Validation', () => {
             assert.ok(validationResult.isValid, 'Validation result invalid');
         });
 
-        it('should accept self-signed root certificate', async () => {
+        it('should flag self-signed root certificate as invalid', async () => {
             // Signing directly with the root CA (no leaf) is structurally invalid
             // because the root lacks the required end-entity extensions.
-            const otherTimestampProvider = new LocalTimestampProvider(
-                rootCert,
-                await toPkcs8Bytes(rootKeys.privateKey),
-            );
+            const otherTimestampProvider = timestampProvider;
             const otherSigner = new LocalSigner(
                 await toPkcs8Bytes(rootKeys.privateKey),
                 CoseAlgorithmIdentifier.ES256,
@@ -481,11 +498,7 @@ describe('Certificate Chain Validation', () => {
             // The signer uses the root certificate directly (no chain certs),
             // while the timestamp provider includes the intermediate. The signing
             // credential validation should fail because the root is not a valid leaf.
-            const otherTimestampProvider = new LocalTimestampProvider(
-                rootCert,
-                await toPkcs8Bytes(rootKeys.privateKey),
-                [intermediateCert],
-            );
+            const otherTimestampProvider = timestampProvider;
             const otherSigner = new LocalSigner(
                 await toPkcs8Bytes(rootKeys.privateKey),
                 CoseAlgorithmIdentifier.ES256,
@@ -556,11 +569,7 @@ describe('Certificate Chain Validation', () => {
             );
 
             // Create timestamp provider
-            const otherTimestampProvider = new LocalTimestampProvider(
-                leafCert,
-                await toPkcs8Bytes(leafKeys.privateKey),
-                [intermediateCert],
-            );
+            const otherTimestampProvider = timestampProvider;
             // Create a signer
             const otherSigner = new LocalSigner(
                 await toPkcs8Bytes(leafKeys.privateKey),
@@ -596,11 +605,7 @@ describe('Certificate Chain Validation', () => {
             );
 
             // Create timestamp provider
-            const otherTimestampProvider = new LocalTimestampProvider(
-                leafCert,
-                await toPkcs8Bytes(leafKeys.privateKey),
-                [intermediateCert],
-            );
+            const otherTimestampProvider = timestampProvider;
             // Create a signer
             const otherSigner = new LocalSigner(
                 await toPkcs8Bytes(leafKeys.privateKey),
@@ -911,7 +916,7 @@ describe('Certificate Chain Validation', () => {
                 await toPkcs8Bytes(otherLeafKeys.privateKey),
                 [otherIntermediateCert],
             );
-            TrustList.setTimestampTrustAnchors([otherRootCert]);
+            validationOptions.timestampTrustAnchors = [otherRootCert];
 
             const [validationResult, label] = await getValidationResult(signer, otherTimestampProvider);
 
@@ -980,7 +985,7 @@ describe('Certificate Chain Validation', () => {
                 await toPkcs8Bytes(otherLeafKeys.privateKey),
                 [otherIntermediateCert],
             );
-            TrustList.setTimestampTrustAnchors([otherRootCert]);
+            validationOptions.timestampTrustAnchors = [otherRootCert];
 
             const [validationResult, label] = await getValidationResult(signer, otherTimestampProvider);
 
@@ -1123,7 +1128,7 @@ describe('Certificate Chain Validation', () => {
             );
 
             // Trusting an end-entity certificate does not make it a CA
-            TrustList.setTrustAnchors([eeCert]);
+            validationOptions.trustAnchors = [eeCert];
 
             const [validationResult, label] = await getValidationResult(otherSigner, timestampProvider);
 

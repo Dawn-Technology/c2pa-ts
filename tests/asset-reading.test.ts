@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { beforeAll, describe, it } from 'bun:test';
 import { Asset, AssetType, BMFF, JPEG, PNG } from '../src/asset';
+import { ValidationOptions } from '../src/cose';
 import { SuperBox } from '../src/jumbf';
 import { ManifestStore, ValidationResult, ValidationStatusCode } from '../src/manifest';
 import { BinaryHelper } from '../src/util';
-import { setTimestampTrustList, setTrustList } from './utils/set-trust-list';
+import { getTimestampTrustAnchors, getTrustAnchors } from './utils/set-trust-list';
 
 const baseDir = 'tests/fixtures';
 
@@ -206,9 +207,13 @@ const testFiles: Record<string, TestExpectations> = {
     },
 };
 
+let validationOptions: ValidationOptions = {};
+
 beforeAll(async () => {
-    await setTrustList();
-    await setTimestampTrustList();
+    validationOptions = {
+        trustAnchors: await getTrustAnchors(),
+        timestampTrustAnchors: await getTimestampTrustAnchors(),
+    };
 });
 
 describe('Functional Asset Reading Tests', function () {
@@ -266,7 +271,7 @@ describe('Functional Asset Reading Tests', function () {
                     const manifests = ManifestStore.read(superBox);
 
                     // Validate the asset with the manifest
-                    validationResult = await manifests.validate(asset);
+                    validationResult = await manifests.validate(asset, validationOptions);
 
                     const message =
                         data.valid ?
