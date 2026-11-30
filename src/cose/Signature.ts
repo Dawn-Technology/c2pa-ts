@@ -43,7 +43,7 @@ export interface ValidationOptions {
     /**
      * Trust anchors (root certificates) to use for chain validation.
      * Accepts PEM strings, DER bytes, or X509Certificate instances.
-     * If not provided, defaults to TrustList.trustAnchors for backwards compatibility.
+     * When omitted, uses deprecated global TrustList.trustAnchors.
      */
     trustAnchors?: (string | Uint8Array | X509Certificate)[];
 
@@ -577,7 +577,7 @@ export class Signature {
         }
         const timestamp = this.validatedTimestamp ?? new Date();
 
-        // Parse trust anchors from options or fall back to global TrustList for backwards compatibility
+        // Parse trust anchors from options or fall back to the deprecated global TrustList
         const trustAnchors =
             validationOptions?.trustAnchors ?
                 TrustList.parseTrustAnchors(validationOptions.trustAnchors)

@@ -10,21 +10,21 @@ export class TrustList {
     /**
      * @deprecated Global mutable trust anchors cause race conditions and test flakiness.
      * Use ValidationOptions.trustAnchors parameter in Signature.validate() instead.
-     * This property is maintained for backwards compatibility only.
+     * This property remains available as a deprecated global API.
      */
     static trustAnchors: X509Certificate[] = [];
 
     /**
      * @deprecated Global mutable timestamp trust anchors cause race conditions and test flakiness.
      * Use ValidationOptions.timestampTrustAnchors parameter in Signature.validate() instead.
-     * This property is maintained for backwards compatibility only.
+     * This property remains available as a deprecated global API.
      */
     static timestampTrustAnchors: X509Certificate[] = [];
 
     /**
      * @deprecated Global mutable trust anchors cause race conditions and test flakiness.
      * Use ValidationOptions.trustAnchors parameter in Signature.validate() instead.
-     * This method is maintained for backwards compatibility only.
+     * This method remains available as a deprecated global API.
      *
      * Configures global trust anchors used for PKI.js chain validation.
      * Accepts PEM strings (single or multiple concatenated certs), DER bytes, or `X509Certificate` instances.
@@ -36,7 +36,7 @@ export class TrustList {
     /**
      * @deprecated Global mutable timestamp trust anchors cause race conditions and test flakiness.
      * Use ValidationOptions.timestampTrustAnchors parameter in Signature.validate() instead.
-     * This method is maintained for backwards compatibility only.
+     * This method remains available as a deprecated global API.
      *
      * Configures global timestamp trust anchors used for PKI.js chain validation.
      * Accepts PEM strings (single or multiple concatenated certs), DER bytes, or `X509Certificate` instances.
