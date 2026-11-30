@@ -1,5 +1,5 @@
 import { AsnConvert } from '@peculiar/asn1-schema';
-import { Certificate as ASN1Certificate, Version as ASN1Version } from '@peculiar/asn1-x509';
+import { Certificate as ASN1Certificate, Version as ASN1Version, Name, NameConstraints } from '@peculiar/asn1-x509';
 import {
     AuthorityKeyIdentifierExtension,
     BasicConstraintsExtension,
@@ -21,13 +21,14 @@ import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
 import { Signer } from './Signer';
 import { SigStructure } from './SigStructure';
-import { TrustList } from './TrustList';
+import { TrustListUtils } from './TrustListUtils';
 import {
     AdditionalEKU,
     CoseSignature,
     ProtectedBucket,
     TimestampToken,
     TimestampVersion,
+    TrustList,
     TstContainer,
     UnprotectedBucket,
 } from './types';
@@ -202,7 +203,7 @@ export class Signature {
      * @param signer – Signer implementation providing the signature
      * @param payload - Data to be signed
      * @param timestampProvider - Optional provider for RFC3161 timestamp
-     * @throws Error if protected bucket, algorithm or certificate is missing
+     * @throws Error if protected bucket, algorithm or certificate is missing, or if a timestamp provider is given but does not grant a timestamp
      */
     public async sign(
         signer: Signer,
@@ -227,15 +228,17 @@ export class Signature {
                 ).encode(),
             );
             if (
-                timestampResponse?.timeStampToken &&
-                (timestampResponse?.status?.status === pkijs.PKIStatus.granted ||
-                    timestampResponse?.status?.status === pkijs.PKIStatus.grantedWithMods)
-            )
-                this.timestampTokens.push({
-                    version: timestampVersion,
-                    status: timestampResponse.status,
-                    response: timestampResponse.timeStampToken,
-                });
+                !timestampResponse?.timeStampToken ||
+                (timestampResponse.status?.status !== pkijs.PKIStatus.granted &&
+                    timestampResponse.status?.status !== pkijs.PKIStatus.grantedWithMods)
+            ) {
+                throw new Error('Timestamp authority did not grant a timestamp');
+            }
+            this.timestampTokens.push({
+                version: timestampVersion,
+                status: timestampResponse.status,
+                response: timestampResponse.timeStampToken,
+            });
         }
     }
 
@@ -260,10 +263,7 @@ export class Signature {
             return result;
         }
 
-        const timestampTrustAnchors =
-            validationOptions?.timestampTrustAnchors ?
-                TrustList.parseTrustAnchors(validationOptions.timestampTrustAnchors)
-            :   TrustList.timestampTrustAnchors;
+        const timestampTrustAnchors = TrustListUtils.parseTrustAnchors(validationOptions?.timestampTrustAnchors);
 
         for (const timestamp of this.timestampTokens) {
             if (
@@ -314,6 +314,7 @@ export class Signature {
                     tstInfo.genTime,
                     timestampTrustAnchors,
                 );
+                result.addInformational(ValidationStatusCode.TimeStampValidated, sourceBox);
                 if (trust === ValidationStatusCode.TimeStampOutsideValidity) {
                     result.addInformational(
                         trust,
@@ -333,13 +334,15 @@ export class Signature {
                 // The trusted time must fall within the signing credential's validity period (spec 15.8)
                 if (
                     this.certificate &&
-                    (tstInfo.genTime <= this.certificate.notBefore || tstInfo.genTime >= this.certificate.notAfter)
+                    (tstInfo.genTime < this.certificate.notBefore || tstInfo.genTime > this.certificate.notAfter)
                 ) {
                     result.addError(
                         ValidationStatusCode.ClaimSignatureOutsideValidity,
                         sourceBox,
                         'The claim signature referenced in the claim was created outside the validity period of the signing credential.',
                     );
+                } else {
+                    result.addInformational(ValidationStatusCode.ClaimSignatureInsideValidity, sourceBox);
                 }
                 break;
             } catch {
@@ -443,11 +446,11 @@ export class Signature {
 
         const signerX509Certificate = new X509Certificate(signerCertificate.toSchema().toBER());
 
-        if (timestamp <= signerX509Certificate.notBefore || timestamp >= signerX509Certificate.notAfter) {
+        if (timestamp < signerX509Certificate.notBefore || timestamp > signerX509Certificate.notAfter) {
             return ValidationStatusCode.TimeStampOutsideValidity;
         }
 
-        const signerCertificateValidation = Signature.validateCertificate(signerX509Certificate, timestamp, false);
+        const signerCertificateValidation = this.validateTimestampSignerCertificate(signerX509Certificate, timestamp);
         if (signerCertificateValidation !== ValidationStatusCode.SigningCredentialTrusted) {
             return ValidationStatusCode.TimeStampUntrusted;
         }
@@ -464,10 +467,32 @@ export class Signature {
             intermediateCertificates,
             timestampTrustAnchors,
         );
-
         return chainValidation === ValidationStatusCode.SigningCredentialTrusted ?
                 ValidationStatusCode.TimeStampTrusted
             :   ValidationStatusCode.TimeStampUntrusted;
+    }
+
+    private validateTimestampSignerCertificate(
+        certificate: X509Certificate,
+        validityTimestamp: Date,
+    ): ValidationStatusCode {
+        const basicConstraints = certificate.getExtension(BasicConstraintsExtension);
+        const keyUsages = certificate.getExtension(KeyUsagesExtension);
+        const extendedKeyUsages = certificate.getExtension(ExtendedKeyUsageExtension);
+
+        if (basicConstraints?.ca) return ValidationStatusCode.SigningCredentialInvalid;
+        if (!keyUsages?.critical || !(keyUsages.usages & KeyUsageFlags.digitalSignature)) {
+            return ValidationStatusCode.SigningCredentialInvalid;
+        }
+        if (
+            !extendedKeyUsages?.critical ||
+            extendedKeyUsages.usages.length !== 1 ||
+            !extendedKeyUsages.usages.includes(ExtendedKeyUsage.timeStamping)
+        ) {
+            return ValidationStatusCode.SigningCredentialInvalid;
+        }
+
+        return Signature.validateCertificate(certificate, validityTimestamp, false);
     }
 
     private getTimestampWithoutVerification(): Date | undefined {
@@ -559,11 +584,7 @@ export class Signature {
         }
         const timestamp = this.validatedTimestamp ?? new Date();
 
-        // Parse trust anchors from options or fall back to global TrustList for backwards compatibility
-        const trustAnchors =
-            validationOptions?.trustAnchors ?
-                TrustList.parseTrustAnchors(validationOptions.trustAnchors)
-            :   TrustList.trustAnchors;
+        const trustAnchors = TrustListUtils.parseTrustAnchors(validationOptions?.trustAnchors);
 
         let code = Signature.validateCertificate(this.certificate, timestamp, true);
         if (code === ValidationStatusCode.SigningCredentialTrusted) {
@@ -608,6 +629,8 @@ export class Signature {
         if (rawCertificate.version !== ASN1Version.v3) return ValidationStatusCode.SigningCredentialInvalid;
         if (rawCertificate.issuerUniqueID !== undefined || rawCertificate.subjectUniqueID !== undefined)
             return ValidationStatusCode.SigningCredentialInvalid;
+
+        if (!Signature.validateCriticalExtensions(certificate)) return ValidationStatusCode.SigningCredentialInvalid;
 
         if (certificate.subject === certificate.issuer) {
             // If self signed, disallow for manifest signing
@@ -693,6 +716,22 @@ export class Signature {
         return undefined;
     }
 
+    private static validateCriticalExtensions(certificate: X509Certificate): boolean {
+        const supportedExtensions = new Set([
+            '2.5.29.14', // subjectKeyIdentifier
+            '2.5.29.15', // keyUsage
+            '2.5.29.17', // subjectAltName
+            '2.5.29.19', // basicConstraints
+            '2.5.29.30', // nameConstraints
+            '2.5.29.35', // authorityKeyIdentifier
+            '2.5.29.37', // extendedKeyUsage
+        ]);
+
+        return certificate.extensions.every(
+            extension => !extension.critical || supportedExtensions.has(extension.type),
+        );
+    }
+
     private static validateCertificateAlgorithm(certificate: X509Certificate): ValidationStatusCode | undefined {
         const signatureAlgorithm = certificate.signatureAlgorithm;
         if (
@@ -736,6 +775,8 @@ export class Signature {
     }
 
     private static keyIdsMatch(cert: X509Certificate, issuer: X509Certificate): boolean {
+        if (cert.issuer !== issuer.subject) return false;
+
         const aki = cert.getExtension(AuthorityKeyIdentifierExtension)?.keyId;
         const ski = issuer.getExtension(SubjectKeyIdentifierExtension)?.keyId;
         if (!aki || !ski) return false;
@@ -766,6 +807,28 @@ export class Signature {
             // This can occur with malformed ECDSA signatures
             return false;
         }
+    }
+
+    private static validateNameConstraints(issuer: X509Certificate, subject: X509Certificate): boolean {
+        const extension = issuer.extensions.find(extension => extension.type === '2.5.29.30');
+        if (!extension) return true;
+
+        let constraints: NameConstraints;
+        try {
+            constraints = AsnConvert.parse(extension.value, NameConstraints);
+        } catch {
+            return false;
+        }
+
+        const subjectName = new Uint8Array(AsnConvert.serialize(subject.subjectName));
+        const matches = (subtree: { base: { directoryName?: Name } }): boolean => {
+            if (!subtree.base.directoryName) return false;
+            return BinaryHelper.bufEqual(new Uint8Array(AsnConvert.serialize(subtree.base.directoryName)), subjectName);
+        };
+
+        if (constraints.excludedSubtrees?.some(matches)) return false;
+        if (constraints.permittedSubtrees && !constraints.permittedSubtrees.some(matches)) return false;
+        return true;
     }
 
     /**
@@ -809,17 +872,20 @@ export class Signature {
                 }
             }
 
-            // Search issuer in intermediates
-            const issuer = (intermediates || []).find(intermediate => {
-                return Signature.keyIdsMatch(current, intermediate);
-            });
+            // Search all matching issuers because multiple certificates may share an SKI.
+            const candidateIntermediates = (intermediates || []).filter(intermediate =>
+                Signature.keyIdsMatch(current, intermediate),
+            );
 
-            if (!issuer) {
-                return ValidationStatusCode.SigningCredentialUntrusted;
+            let issuer: X509Certificate | undefined;
+            for (const candidate of candidateIntermediates) {
+                if (await this.validateChainCertificate(current, candidate, timestamp, seen.size)) {
+                    issuer = candidate;
+                    break;
+                }
             }
 
-            // Signature check and validate certificate and timestamp for the issuer
-            if (!(await this.validateChainCertificate(current, issuer, timestamp, seen.size))) {
+            if (!issuer) {
                 return ValidationStatusCode.SigningCredentialUntrusted;
             }
 
@@ -850,6 +916,10 @@ export class Signature {
         intermediatesBelow: number,
     ): Promise<boolean> {
         if (!Signature.canIssueCertificates(issuer, intermediatesBelow)) {
+            return false;
+        }
+
+        if (!Signature.validateNameConstraints(issuer, current)) {
             return false;
         }
 

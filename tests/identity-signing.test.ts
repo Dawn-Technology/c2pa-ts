@@ -49,7 +49,7 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
                 });
 
                 const identitySigner = await loadIdentitySigner(TEST_IDENTITIES[0]);
-                await IdentityAssertion.create(manifest, asset, signer, timestampProvider, identitySigner);
+                await IdentityAssertion.create(manifest, asset, identitySigner);
 
                 // Create the manifest signature
                 await manifest.sign(signer, timestampProvider);
@@ -147,7 +147,8 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
                 assert.deepEqual(identityAssertion.signerPayload.role, [NamedActorRole.Creator]);
                 assert.equal(identityAssertion.signerPayload.referenced_assertions.length, 1);
 
-                const validationResult = await manifestStore.validate(asset);
+                const { validationOptions } = await loadTestCertificate(certificate);
+                const validationResult = await manifestStore.validate(asset, validationOptions);
 
                 // Check overall validity
                 assert.ok(validationResult.isValid, 'Validation result invalid');
@@ -166,6 +167,30 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
     afterAll(async function () {
         // Delete test file, ignore the case it doesn't exist
         await fs.unlink(targetFile).catch(() => undefined);
+    });
+});
+
+describe('IdentityAssertion.create signature type', function () {
+    it('rejects X.509 COSE signers before modifying the manifest', async function () {
+        const { signer } = await loadTestCertificate(TEST_CERTIFICATES[0]);
+        const manifestStore = new ManifestStore();
+        const manifest = manifestStore.createManifest({
+            assetFormat: 'image/jpeg',
+            instanceID: 'identity-signature-type-test',
+            defaultHashAlgorithm: 'SHA-256',
+            signer,
+        });
+        const asset = await JPEG.create(await fs.readFile(sourceFile));
+        const x509IdentitySigner = await loadIdentitySigner({
+            ...TEST_IDENTITIES[0],
+            sigType: SignatureType.X509Cose,
+        });
+
+        await assert.rejects(
+            IdentityAssertion.create(manifest, asset, x509IdentitySigner),
+            /only supports identity claims aggregation signatures/,
+        );
+        assert.equal(manifest.assertions?.assertions.length, 0);
     });
 });
 
@@ -238,9 +263,19 @@ describe('Identity Assertion with Multiple Roles', function () {
             manifest,
         );
 
+        assert.equal(manifest.assertions?.assertions.length, 2);
+        assert.deepEqual(identityAssertion.signerPayload.role, [
+            NamedActorRole.Creator,
+            NamedActorRole.Editor,
+            NamedActorRole.Contributor,
+        ]);
+
         await manifest.sign(signer, timestampProvider);
         await asset.writeManifestJUMBF(manifestStore.getBytes());
         await fs.writeFile(targetFileMultiRole, await asset.getDataRange());
+
+        const writtenBuf = await fs.readFile(targetFileMultiRole);
+        assert.ok(await JPEG.canRead(writtenBuf), 'written file is not a JPEG');
     });
 
     it('verify identity assertion with multiple roles', async function () {
@@ -271,6 +306,41 @@ describe('Identity Assertion with Multiple Roles', function () {
 
     afterAll(async function () {
         await fs.unlink(targetFileMultiRole).catch(() => undefined);
+    });
+});
+
+describe('Identity Assertion with Multiple Signers', function () {
+    it('assigns unique labels to identity assertions', async function () {
+        const { signer } = await loadTestCertificate(TEST_CERTIFICATES[0]);
+        const buf = await fs.readFile(sourceFile);
+        const asset = await JPEG.create(buf);
+        const manifestStore = new ManifestStore();
+        const manifest = manifestStore.createManifest({
+            assetFormat: 'image/jpeg',
+            instanceID: 'multi-signer-test',
+            defaultHashAlgorithm: 'SHA-256',
+            signer,
+        });
+
+        const { identityAssertion } = await IdentityAssertion.create(manifest, asset, [
+            await loadIdentitySigner(TEST_IDENTITIES[0]),
+            await loadIdentitySigner(TEST_IDENTITIES[1]),
+        ]);
+
+        assert.ok(Array.isArray(identityAssertion));
+        assert.deepEqual(
+            identityAssertion.map(assertion => assertion.fullLabel),
+            [AssertionLabels.identity, `${AssertionLabels.identity}__1`],
+        );
+        assert.deepEqual(
+            manifest.claim?.assertions
+                .filter(assertion => assertion.uri.includes(AssertionLabels.identity))
+                .map(assertion => assertion.uri),
+            [
+                `self#jumbf=c2pa.assertions/${AssertionLabels.identity}`,
+                `self#jumbf=c2pa.assertions/${AssertionLabels.identity}__1`,
+            ],
+        );
     });
 });
 
@@ -362,9 +432,17 @@ describe('Identity Assertion with Optional Fields', function () {
             manifest,
         );
 
+        assert.equal(manifest.assertions?.assertions.length, 2);
+        assert.deepEqual(identityAssertion.signerPayload.role, [NamedActorRole.Publisher]);
+        assert.deepEqual(identityAssertion.signerPayload.expected_partial_claim, expectedPartialClaim);
+        assert.deepEqual(identityAssertion.signerPayload.expected_claim_generator, expectedClaimGenerator);
+
         await manifest.sign(signer, timestampProvider);
         await asset.writeManifestJUMBF(manifestStore.getBytes());
         await fs.writeFile(targetFileOptional, await asset.getDataRange());
+
+        const writtenBuf = await fs.readFile(targetFileOptional);
+        assert.ok(await JPEG.canRead(writtenBuf), 'written file is not a JPEG');
     });
 
     it('verify identity assertion with optional fields', async function () {
@@ -475,7 +553,8 @@ describe('Identity Assertion expected_claim_generator Validation', function () {
         await fs.writeFile(targetFileCorrect, await asset.getDataRange());
     });
 
-    it('validates correct expected_claim_generator does not emit mismatch', async function () {
+    // Skipped until #604 emits IdentityExpectedClaimGeneratorMismatch; until then this passes vacuously.
+    it.skip('validates correct expected_claim_generator does not emit mismatch', async function () {
         if (!certHash) return;
 
         const buf = await fs.readFile(targetFileCorrect).catch(() => undefined);

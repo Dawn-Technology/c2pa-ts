@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'bun:test';
 import { NamedActorRole, SignatureType } from '../../../src/cawg';
 import { CBORBox, DescriptionBox, SuperBox } from '../../../src/jumbf';
-import { Assertion, AssertionLabels, Claim, IdentityAssertion } from '../../../src/manifest';
+import { AssertionLabels, Claim, IdentityAssertion } from '../../../src/manifest';
 import * as raw from '../../../src/manifest/rawTypes';
 
 describe('IdentityAssertion Tests', function () {
@@ -31,17 +31,20 @@ describe('IdentityAssertion Tests', function () {
         pad1: new Uint8Array(64),
     };
 
-    let superBox: SuperBox;
-    it('construct a JUMBF box with identity assertion', function () {
-        superBox = new SuperBox();
-        superBox.descriptionBox = new DescriptionBox();
-        superBox.descriptionBox.label = AssertionLabels.identity;
-        superBox.descriptionBox.uuid = raw.UUIDs.cborAssertion;
+    const createIdentitySuperBox = (): SuperBox => {
+        const box = new SuperBox();
+        box.descriptionBox = new DescriptionBox();
+        box.descriptionBox.label = AssertionLabels.identity;
+        box.descriptionBox.uuid = raw.UUIDs.cborAssertion;
 
         const cborBox = new CBORBox();
         cborBox.content = exampleIdentityAssertion;
-        superBox.contentBoxes.push(cborBox);
+        box.contentBoxes.push(cborBox);
+        return box;
+    };
+    const superBox = createIdentitySuperBox();
 
+    it('construct a JUMBF box with identity assertion', function () {
         // verify box content
         assert.ok(superBox.descriptionBox);
         assert.equal(superBox.descriptionBox.label, AssertionLabels.identity);
@@ -50,12 +53,15 @@ describe('IdentityAssertion Tests', function () {
         assert.ok(superBox.contentBoxes[0] instanceof CBORBox);
     });
 
-    let assertion: Assertion;
-    it('construct an assertion from the JUMBF box', function () {
-        if (!superBox) return;
-
+    const readIdentityAssertion = (): IdentityAssertion => {
         const identityAssertion = new IdentityAssertion();
         identityAssertion.readFromJUMBF(superBox, claim);
+        return identityAssertion;
+    };
+    const assertion = readIdentityAssertion();
+
+    it.skipIf(!superBox)('construct an assertion from the JUMBF box', function () {
+        const identityAssertion = assertion;
 
         assert.equal(identityAssertion.sourceBox, superBox);
         assert.equal(identityAssertion.label, AssertionLabels.identity);
@@ -80,13 +86,9 @@ describe('IdentityAssertion Tests', function () {
 
         // Verify padding
         assert.deepEqual(identityAssertion.pad1, exampleIdentityAssertion.pad1);
-
-        assertion = identityAssertion;
     });
 
-    it('construct a JUMBF box from the assertion', function () {
-        if (!assertion) return;
-
+    it.skipIf(!assertion)('construct a JUMBF box from the assertion', function () {
         const box = assertion.generateJUMBFBox(claim);
 
         // check that the source box was regenerated
@@ -213,6 +215,21 @@ describe('IdentityAssertion Tests', function () {
             readBackAssertion.signerPayload.expected_countersigners?.[0].partial_signer_payload.sig_type,
             SignatureType.X509Cose,
         );
+    });
+
+    it('omits empty roles and unset optional fields', function () {
+        const constructedAssertion = new IdentityAssertion();
+        constructedAssertion.setSignerPayload([], SignatureType.X509Cose, []);
+
+        const box = constructedAssertion.generateJUMBFBox(claim);
+        const content = (box.contentBoxes[0] as CBORBox).content as {
+            signer_payload: Record<string, unknown>;
+        };
+
+        assert.equal('role' in content.signer_payload, false);
+        assert.equal('expected_partial_claim' in content.signer_payload, false);
+        assert.equal('expected_claim_generator' in content.signer_payload, false);
+        assert.equal('expected_countersigners' in content.signer_payload, false);
     });
 
     it('create assertion with pad2', function () {
