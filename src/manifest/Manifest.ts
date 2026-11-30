@@ -601,7 +601,7 @@ export class Manifest implements ManifestComponent {
     ): ValidationResult {
         const result = new ValidationResult();
         const hasRequiredAction = assertion.actions.some(a =>
-            [ActionType.C2paCreated, ActionType.C2paOpened, ActionType.C2paWatermarked].includes(a.action),
+            [ActionType.C2paCreated, ActionType.C2paOpened].includes(a.action),
         );
 
         if (!hasRequiredAction) {
