@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { type X509Certificate } from '@peculiar/x509';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { PKIStatus, PKIStatusInfo, TimeStampReq, TimeStampResp } from 'pkijs';
-import { CoseAlgorithmIdentifier, Signer, ValidationOptions } from '../src/cose';
+import { CoseAlgorithmIdentifier, Signer } from '../src/cose';
 import { Signature } from '../src/cose/Signature';
 import { SigStructure } from '../src/cose/SigStructure';
 import { CoseSignature } from '../src/cose/types';
 import { CBORBox } from '../src/jumbf';
-import { ValidationStatusCode } from '../src/manifest';
+import { ValidationOptions, ValidationStatusCode } from '../src/manifest';
 import { LocalTimestampProvider, TimestampProvider, WebTimestampProvider } from '../src/rfc3161';
 import { loadTestCertificate } from './utils/testCertificates';
 

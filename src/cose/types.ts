@@ -1,4 +1,3 @@
-import { X509Certificate } from '@peculiar/x509';
 import * as pkijs from 'pkijs';
 
 export interface TstContainer {
@@ -47,6 +46,3 @@ export interface TimestampToken {
     status?: pkijs.PKIStatusInfo;
     response: pkijs.ContentInfo;
 }
-
-export type TrustListItem = string | Uint8Array | X509Certificate;
-export type TrustList = TrustListItem[];

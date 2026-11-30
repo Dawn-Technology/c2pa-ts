@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import { X509Certificate } from '@peculiar/x509';
 import { beforeAll, describe, it } from 'bun:test';
-import { TrustListUtils } from '../src/cose';
+import { TrustListUtils } from '../src/manifest';
 
 const samplePemPath = 'tests/fixtures/sample_es256.pem';
 const malformedPemBlock = [

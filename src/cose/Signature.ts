@@ -15,20 +15,24 @@ import * as pkijs from 'pkijs';
 import { Crypto } from '../crypto';
 import * as JUMBF from '../jumbf';
 import { CBORBox } from '../jumbf';
-import { CawgValidationOptions, ValidationError, ValidationResult, ValidationStatusCode } from '../manifest';
+import {
+    CawgValidationOptions,
+    TrustListUtils,
+    ValidationError,
+    ValidationResult,
+    ValidationStatusCode,
+} from '../manifest';
 import { Timestamp, TimestampProvider } from '../rfc3161';
 import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
 import { Signer } from './Signer';
 import { SigStructure } from './SigStructure';
-import { TrustListUtils } from './TrustListUtils';
 import {
     AdditionalEKU,
     CoseSignature,
     ProtectedBucket,
     TimestampToken,
     TimestampVersion,
-    TrustList,
     TstContainer,
     UnprotectedBucket,
 } from './types';

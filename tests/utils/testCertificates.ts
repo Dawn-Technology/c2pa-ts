@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import { X509Certificate } from '@peculiar/x509';
-import { CoseAlgorithmIdentifier, LocalSigner, Signer, ValidationOptions } from '../../src/cose';
-import { ValidationStatusCode } from '../../src/manifest';
+import { CoseAlgorithmIdentifier, LocalSigner, Signer } from '../../src/cose';
+import { ValidationOptions, ValidationStatusCode } from '../../src/manifest';
 import { LocalTimestampProvider } from '../../src/rfc3161';
 import { DEFAULT_TRUST_LIST_PATH, getTrustAnchors } from './set-trust-list';
 

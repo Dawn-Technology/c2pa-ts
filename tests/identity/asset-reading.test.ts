@@ -7,11 +7,12 @@ import {
     CawgValidationOptions,
     ManifestStore,
     ValidationError,
+    ValidationOptions,
     ValidationResult,
     ValidationStatusCode,
 } from '../../src/manifest';
 import { BinaryHelper } from '../../src/util';
-import { setTimestampTrustList, setTrustList } from '../utils/set-trust-list';
+import { getTimestampTrustAnchors, getTrustAnchors } from '../utils/set-trust-list';
 
 const baseDir = 'tests/fixtures/identity/image';
 
@@ -223,23 +224,23 @@ const testIdentityFiles: Record<string, TestIdentityExpectations> = {
         assetType: JPEG,
         jumbf: true,
         valid: false,
-        statusCodes: [
-            ValidationStatusCode.IdentityPadInvalid,
-        ],
+        statusCodes: [ValidationStatusCode.IdentityPadInvalid],
     },
     'pad2_invalid.jpg': {
         assetType: JPEG,
         jumbf: true,
         valid: false,
-        statusCodes: [
-            ValidationStatusCode.IdentityPadInvalid,
-        ],
+        statusCodes: [ValidationStatusCode.IdentityPadInvalid],
     },
 };
 
+let validationOptions: ValidationOptions = {};
+
 beforeAll(async () => {
-    await setTrustList();
-    await setTimestampTrustList();
+    validationOptions = {
+        trustAnchors: await getTrustAnchors(),
+        timestampTrustAnchors: await getTimestampTrustAnchors(),
+    };
 });
 
 describe('Functional Identity Asset Reading Tests', function () {
@@ -319,8 +320,10 @@ describe('Functional Identity Asset Reading Tests', function () {
                         assert.fail('Failed to read manifest store from JUMBF');
                     }
 
+                    const options = Object.assign({ ...validationOptions }, data.options);
+
                     // Validate the asset with the manifest
-                    validationResult = await manifests.validate(asset, data.options);
+                    validationResult = await manifests.validate(asset, options);
 
                     const message =
                         data.valid ?

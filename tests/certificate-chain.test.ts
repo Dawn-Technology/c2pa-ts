@@ -44,9 +44,9 @@ import {
 } from '@peculiar/x509';
 import { beforeEach, describe, it } from 'bun:test';
 import { JPEG } from '../src/asset';
-import { CoseAlgorithmIdentifier, LocalSigner, ValidationOptions } from '../src/cose';
+import { CoseAlgorithmIdentifier, LocalSigner } from '../src/cose';
 import { SuperBox } from '../src/jumbf';
-import { DataHashAssertion, ManifestStore, ValidationResult } from '../src/manifest';
+import { DataHashAssertion, ManifestStore, ValidationOptions, ValidationResult } from '../src/manifest';
 import { LocalTimestampProvider } from '../src/rfc3161';
 import {
     getExpectedValidationStatusEntries,
