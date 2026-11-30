@@ -214,6 +214,14 @@ export class IdentityAssertion extends Assertion {
         }
     }
 
+    /**
+     * Adds a data hash assertion (`c2pa.hash.data`, SHA-256) and one or more identity assertions to the manifest,
+     * then signs it.
+     *
+     * The hard binding is always created here: `create()` adds a new `c2pa.hash.data` assertion and points the
+     * identity assertion(s) at it via a placeholder URL. Callers must not add their own hard binding assertion to
+     * the manifest beforehand. This covers the data hash only, not BMFF hashing.
+     */
     public static async create(
         manifest: Manifest,
         asset: Asset,
