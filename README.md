@@ -23,7 +23,7 @@ Anything that's not listed below is not currently planned to be implemented.
 ### Overall functionality
 
 - :white_check_mark: Reading manifests
-- :white_check_mark: Validating manifests
+- :construction: Validating manifests (not yet implemented: OCSP revocation checking of signing certificates; EKU validation against configured EKU lists for claim signing certificates)
 - :white_check_mark: Creating manifests
 
 :information_source: On C2PA versions: The library is targeted at C2PA specification 2.1, however data structures from older versions of the specification are also supported for backwards compatibility.
