@@ -1,4 +1,3 @@
-import 'core-js/full/reflect';
 import { Asset } from '../../asset';
 import { IdentityClaimsAggregation, IdentitySigner, isEmptyOrMissing, NamedActorRole, SignatureType } from '../../cawg';
 import { Signer } from '../../cose';
@@ -240,9 +239,10 @@ export class IdentityAssertion extends Assertion {
         const dataHashAssertion = DataHashAssertion.create('SHA-256');
         manifest.addAssertion(dataHashAssertion);
 
-        identitySigners = Array.isArray(identitySigners) ? identitySigners : [identitySigners];
+        const isSingleSigner = !Array.isArray(identitySigners);
+        const signers: IdentitySigner[] = isSingleSigner ? [identitySigners] : identitySigners;
         const identityAssertions: IdentityAssertion[] = [];
-        for (const identitySigner of identitySigners) {
+        for (const identitySigner of signers) {
             // Create an ICA (identity claims aggregation) assertion with placeholder values
             const identityAssertion = new IdentityAssertion();
             // Set preliminary values with placeholder hash
@@ -290,7 +290,7 @@ export class IdentityAssertion extends Assertion {
 
         for (let i = 0; i < identityAssertions.length; i++) {
             const identityAssertion = identityAssertions[i];
-            const identitySigner = identitySigners[i];
+            const identitySigner = signers[i];
 
             // Update the ICA (identity claims aggregation) assertion with the correct hash
             identityAssertion.setSignerPayload(
@@ -317,7 +317,7 @@ export class IdentityAssertion extends Assertion {
         }
         return {
             dataHashAssertion,
-            identityAssertion: Array.isArray(identityAssertions) ? identityAssertions : identityAssertions[0],
+            identityAssertion: isSingleSigner ? identityAssertions[0] : identityAssertions,
         };
     }
 }
