@@ -1,9 +1,9 @@
 import * as fs from 'node:fs/promises';
 import { X509Certificate } from '@peculiar/x509';
-import { CoseAlgorithmIdentifier, LocalSigner, Signer, TrustList } from '../../src/cose';
+import { CoseAlgorithmIdentifier, LocalSigner, Signer, ValidationOptions } from '../../src/cose';
 import { ValidationStatusCode } from '../../src/manifest';
 import { LocalTimestampProvider } from '../../src/rfc3161';
-import { setTrustList } from './set-trust-list';
+import { DEFAULT_TRUST_LIST_PATH, getTrustAnchors } from './set-trust-list';
 
 export interface TestCertificate {
     name: string;
@@ -40,6 +40,24 @@ export const TEST_CERTIFICATES: TestCertificate[] = [
 export interface LoadedCertificate {
     signer: Signer;
     timestampProvider: LocalTimestampProvider;
+    validationOptions: ValidationOptions;
+}
+
+export async function loadTestValidationOptions(certificateInfo: TestCertificate): Promise<ValidationOptions> {
+    const trustAnchors = await getTrustAnchors(certificateInfo.trustListFile ?? DEFAULT_TRUST_LIST_PATH);
+
+    const timestampCertificate = new X509Certificate(
+        await fs.readFile(certificateInfo.timestampCertificateFile ?? certificateInfo.certificateFile),
+    );
+    const timestampChainCertificates = await Promise.all(
+        (certificateInfo.timestampChainCertificateFiles ?? []).map(
+            async file => new X509Certificate(await fs.readFile(file)),
+        ),
+    );
+    return {
+        trustAnchors,
+        timestampTrustAnchors: timestampChainCertificates.length ? timestampChainCertificates : [timestampCertificate],
+    };
 }
 
 export async function loadTestCertificate(certificateInfo: TestCertificate): Promise<LoadedCertificate> {
@@ -82,12 +100,7 @@ export async function loadTestCertificate(certificateInfo: TestCertificate): Pro
 
     const signer = new LocalSigner(privateKey, certificateInfo.algorithm, x509Certificate);
 
-    // Set trust list
-    await setTrustList(certificateInfo.trustListFile);
-    TrustList.setTimestampTrustAnchors(
-        timestampChainCertificates.length ? timestampChainCertificates : [timestampCertificate],
-    );
-    return { signer, timestampProvider };
+    return { signer, timestampProvider, validationOptions: await loadTestValidationOptions(certificateInfo) };
 }
 
 // Helper function to generate expected validation status entries for signing tests

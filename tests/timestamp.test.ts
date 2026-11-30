@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type X509Certificate } from '@peculiar/x509';
 import { afterEach, beforeEach, describe, it } from 'bun:test';
 import { PKIStatus, PKIStatusInfo, TimeStampReq, TimeStampResp } from 'pkijs';
-import { CoseAlgorithmIdentifier, Signer } from '../src/cose';
+import { CoseAlgorithmIdentifier, Signer, ValidationOptions } from '../src/cose';
 import { Signature } from '../src/cose/Signature';
 import { SigStructure } from '../src/cose/SigStructure';
 import { CoseSignature } from '../src/cose/types';
@@ -16,9 +16,14 @@ describe('Timestamp Tests', () => {
     let mockTimestampProvider: LocalTimestampProvider;
     let localSigner: Signer;
     let x509Certificate: X509Certificate;
+    let validationOptions: ValidationOptions;
 
     beforeEach(async () => {
-        const { signer, timestampProvider } = await loadTestCertificate({
+        const {
+            signer,
+            timestampProvider,
+            validationOptions: loadedValidationOptions,
+        } = await loadTestCertificate({
             name: 'ES256 sample certificate',
             certificateFile: 'tests/fixtures/sample_es256.pem',
             privateKeyFile: 'tests/fixtures/sample_es256.key',
@@ -31,6 +36,7 @@ describe('Timestamp Tests', () => {
         localSigner = signer;
         x509Certificate = localSigner.certificate;
         mockTimestampProvider = timestampProvider;
+        validationOptions = loadedValidationOptions;
 
         // Create protected bucket with algorithm and certificate chain
         const protectedBucket = {
@@ -60,7 +66,7 @@ describe('Timestamp Tests', () => {
             const payload = new Uint8Array([1, 2, 3, 4]);
             await signature.sign(localSigner, payload, mockTimestampProvider);
 
-            const result = await signature.validate(payload);
+            const result = await signature.validate(payload, undefined, validationOptions);
 
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.TimeStampValidated));
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.TimeStampTrusted));
@@ -72,7 +78,7 @@ describe('Timestamp Tests', () => {
             const payload = new Uint8Array([1, 2, 3, 4]);
             await signature.sign(localSigner, payload, mockTimestampProvider);
 
-            const result = await signature.validate(payload);
+            const result = await signature.validate(payload, undefined, validationOptions);
 
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.SigningCredentialTrusted));
             assert.ok(result.isValid);
@@ -82,7 +88,7 @@ describe('Timestamp Tests', () => {
             const payload = new Uint8Array([1, 2, 3, 4]);
             await signature.sign(localSigner, payload, mockTimestampProvider);
 
-            const result = await signature.validate(payload);
+            const result = await signature.validate(payload, undefined, validationOptions);
 
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.ClaimSignatureValidated));
             assert.ok(result.isValid);
@@ -102,7 +108,7 @@ describe('Timestamp Tests', () => {
             await signature.sign(localSigner, payload, mockTimestampProvider);
             await signature.sign(localSigner, payload, mockTimestampProvider);
 
-            const result = await signature.validate(payload);
+            const result = await signature.validate(payload, undefined, validationOptions);
 
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.TimeStampTrusted));
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.ClaimSignatureValidated));
@@ -114,7 +120,7 @@ describe('Timestamp Tests', () => {
             await signature.sign(localSigner, payload, mockTimestampProvider);
 
             const differentPayload = new Uint8Array([5, 6, 7, 8]);
-            const result = await signature.validate(differentPayload);
+            const result = await signature.validate(differentPayload, undefined, validationOptions);
 
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.ClaimSignatureMismatch));
             assert.ok(!result.isValid);
@@ -134,7 +140,7 @@ describe('Timestamp Tests', () => {
             };
             signature.rawProtectedBucket = CBORBox.encoder.encode(corruptedBucket);
 
-            const result = await signature.validate(payload);
+            const result = await signature.validate(payload, undefined, validationOptions);
 
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.TimeStampMismatch));
             assert.ok(!result.isValid);
@@ -200,7 +206,7 @@ describe('Timestamp Tests', () => {
 
             await signature.sign(localSigner, payload, new WebTimestampProvider('https://tsa.example/timestamp'));
 
-            const result = await signature.validate(payload);
+            const result = await signature.validate(payload, undefined, validationOptions);
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.TimeStampTrusted));
             assert.ok(signature.timestamp instanceof Date);
         });

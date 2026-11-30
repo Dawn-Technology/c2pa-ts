@@ -142,7 +142,7 @@ const validationResult = await manifests.validate(asset, {
 });
 ```
 
-`TrustList.setTrustAnchors()` and `TrustList.setTimestampTrustAnchors()` configure global defaults, but are deprecated.
+Trust anchors are only read from validation options. The global `TrustList.setTrustAnchors()` and `TrustList.setTimestampTrustAnchors()` APIs were removed; without these options, no certificate or timestamp authority is trusted.
 
 </details>
 

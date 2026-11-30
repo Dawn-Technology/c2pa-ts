@@ -48,4 +48,5 @@ export interface TimestampToken {
     response: pkijs.ContentInfo;
 }
 
-export type TrustListImportType = string | Uint8Array | X509Certificate;
+export type TrustListItem = string | Uint8Array | X509Certificate;
+export type TrustList = TrustListItem[];

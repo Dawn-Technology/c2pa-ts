@@ -21,13 +21,14 @@ import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
 import { Signer } from './Signer';
 import { SigStructure } from './SigStructure';
-import { TrustList } from './TrustList';
+import { TrustListUtils } from './TrustListUtils';
 import {
     AdditionalEKU,
     CoseSignature,
     ProtectedBucket,
     TimestampToken,
     TimestampVersion,
+    TrustList,
     TstContainer,
     UnprotectedBucket,
 } from './types';
@@ -35,20 +36,22 @@ import {
 /**
  * Options for signature validation.
  *
- * Trust anchors are resolved independently per option: an option that is not provided falls back to the global
- * (deprecated) `TrustList`. Providing only `trustAnchors` therefore still uses `TrustList.timestampTrustAnchors`
- * for timestamp validation, and vice versa. Pass an empty array to explicitly trust nothing.
+ * Trust anchors are resolved independently per option. An option that is not provided trusts nothing, so
+ * providing only `trustAnchors` does not make any timestamp authority trusted, and vice versa.
  */
 export interface ValidationOptions {
     /**
      * Trust anchors (root certificates) to use for chain validation.
      * Accepts PEM strings, DER bytes, or X509Certificate instances.
-     * When omitted, uses deprecated global TrustList.trustAnchors.
+     * When omitted, no signing certificate is trusted.
      */
-    trustAnchors?: (string | Uint8Array | X509Certificate)[];
+    trustAnchors?: TrustList;
 
-    /** Dedicated trust anchors for timestamp authority chains */
-    timestampTrustAnchors?: (string | Uint8Array | X509Certificate)[];
+    /**
+     * Dedicated trust anchors for timestamp authority chains.
+     * When omitted, no timestamp authority is trusted.
+     */
+    timestampTrustAnchors?: TrustList;
 }
 
 export class Signature {
@@ -281,10 +284,7 @@ export class Signature {
             return result;
         }
 
-        const timestampTrustAnchors =
-            validationOptions?.timestampTrustAnchors ?
-                TrustList.parseTrustAnchors(validationOptions.timestampTrustAnchors)
-            :   TrustList.timestampTrustAnchors;
+        const timestampTrustAnchors = TrustListUtils.parseTrustAnchors(validationOptions?.timestampTrustAnchors);
 
         for (const timestamp of this.timestampTokens) {
             if (
@@ -604,11 +604,7 @@ export class Signature {
         }
         const timestamp = this.validatedTimestamp ?? new Date();
 
-        // Parse trust anchors from options or fall back to the deprecated global TrustList
-        const trustAnchors =
-            validationOptions?.trustAnchors ?
-                TrustList.parseTrustAnchors(validationOptions.trustAnchors)
-            :   TrustList.trustAnchors;
+        const trustAnchors = TrustListUtils.parseTrustAnchors(validationOptions?.trustAnchors);
 
         let code = this.validateCertificate(this.certificate, timestamp, true);
         if (code === ValidationStatusCode.SigningCredentialTrusted) {

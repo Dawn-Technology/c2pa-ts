@@ -44,7 +44,7 @@ import {
 } from '@peculiar/x509';
 import { beforeEach, describe, it } from 'bun:test';
 import { JPEG } from '../src/asset';
-import { CoseAlgorithmIdentifier, LocalSigner, TrustList } from '../src/cose';
+import { CoseAlgorithmIdentifier, LocalSigner, ValidationOptions } from '../src/cose';
 import { SuperBox } from '../src/jumbf';
 import { DataHashAssertion, ManifestStore, ValidationResult } from '../src/manifest';
 import { LocalTimestampProvider } from '../src/rfc3161';
@@ -61,6 +61,9 @@ import {
 const sourceFile = 'tests/fixtures/trustnxt-icon.jpg';
 /** Path where the signed JPEG is temporarily written during a test (deleted afterwards). */
 const targetFile = 'tests/fixtures/trustnxt-icon-certificate-chain-signed.jpg';
+
+// Trust anchors passed to every validation in this file; reset before each test
+let validationOptions: ValidationOptions = {};
 
 /**
  * Performs the full sign-then-validate round-trip for a JPEG asset.
@@ -145,7 +148,7 @@ async function getValidationResult(
     assert.ok(targetManifest.signature, 'No signature found in manifest');
 
     // validate the asset against the store
-    const validationResult = await targetManifestStore.validate(targetAsset);
+    const validationResult = await targetManifestStore.validate(targetAsset, validationOptions);
 
     // delete test file, ignore the case it doesn't exist
     await fs.unlink(targetFile).catch(() => undefined);
@@ -252,7 +255,7 @@ async function getLeafExtensions(subjectPublicKey: CryptoKey, issuerPublicKey: C
 
 /**
  * Generates a self-signed ECDSA P-256 **root CA** certificate and registers it
- * as the sole trust anchor via {@link TrustList.setTrustAnchors}.
+ * as the sole trust anchor in {@link validationOptions}.
  *
  * @param partial          - Optional overrides merged into the certificate creation params
  *                           (e.g. `notBefore`, `notAfter`).
@@ -280,7 +283,7 @@ async function createRootCertificate(
         crypto,
     );
     if (setAsTrustAnchor) {
-        TrustList.setTrustAnchors([rootCert]);
+        validationOptions.trustAnchors = [rootCert];
     }
 
     return [rootKeys, rootCert];
@@ -405,6 +408,7 @@ describe('Certificate Chain Validation', () => {
      */
     beforeEach(async () => {
         // Generate the default certificate chain: root → intermediate → leaf
+        validationOptions = {};
         [rootKeys, rootCert] = await createRootCertificate();
         [intermediateKeys, intermediateCert] = await createIntermediateCertificate(rootCert, rootKeys);
         [leafKeys, leafCert] = await createLeafCertificate(intermediateCert, intermediateKeys);
@@ -421,7 +425,7 @@ describe('Certificate Chain Validation', () => {
             await toPkcs8Bytes(timestampLeafKeys.privateKey),
             [intermediateCert],
         );
-        TrustList.setTimestampTrustAnchors([rootCert]);
+        validationOptions.timestampTrustAnchors = [rootCert];
 
         // Create a COSE signer backed by the leaf certificate (ES256 / P-256)
         signer = new LocalSigner(await toPkcs8Bytes(leafKeys.privateKey), CoseAlgorithmIdentifier.ES256, leafCert, [
@@ -912,7 +916,7 @@ describe('Certificate Chain Validation', () => {
                 await toPkcs8Bytes(otherLeafKeys.privateKey),
                 [otherIntermediateCert],
             );
-            TrustList.setTimestampTrustAnchors([otherRootCert]);
+            validationOptions.timestampTrustAnchors = [otherRootCert];
 
             const [validationResult, label] = await getValidationResult(signer, otherTimestampProvider);
 
@@ -981,7 +985,7 @@ describe('Certificate Chain Validation', () => {
                 await toPkcs8Bytes(otherLeafKeys.privateKey),
                 [otherIntermediateCert],
             );
-            TrustList.setTimestampTrustAnchors([otherRootCert]);
+            validationOptions.timestampTrustAnchors = [otherRootCert];
 
             const [validationResult, label] = await getValidationResult(signer, otherTimestampProvider);
 
@@ -1124,7 +1128,7 @@ describe('Certificate Chain Validation', () => {
             );
 
             // Trusting an end-entity certificate does not make it a CA
-            TrustList.setTrustAnchors([eeCert]);
+            validationOptions.trustAnchors = [eeCert];
 
             const [validationResult, label] = await getValidationResult(otherSigner, timestampProvider);
 
