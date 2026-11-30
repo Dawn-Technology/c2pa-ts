@@ -821,8 +821,6 @@ export class IdentityClaimsAggregationValidator {
             //   signature: bstr
             // ]
 
-            // You'll need a CBOR decoder library (e.g., cbor, cbor-x, or cborg)
-            // Example using a hypothetical CBOR library:
             const cborDecoded = JUMBF.CBORBox.decoder.decode(this.signature) as { value: DecodedCoseSign1Typing }; // or similar
             if (!cborDecoded?.value) {
                 return null;
