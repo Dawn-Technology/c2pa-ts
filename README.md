@@ -162,6 +162,19 @@ This still needs proper example code ([issue #58](https://github.com/TrustNXT/c2
 
 This error message comes from a dependency of c2pa-ts, `@peculiar/x509`, requiring a Reflect API Polyfill. The fix is to simply add one of the recommended polyfill packages to your project and add an import to the top of your code. See [the `@peculiar/x509` repository](https://github.com/PeculiarVentures/x509?tab=readme-ov-file#%EF%B8%8F-reflect-polyfill-required) for more information.
 
+### Time-stamped manifests fail as expired after the signing certificate expires
+
+A time-stamp is only used as the signing time if its TSA certificate chains to a trusted anchor. The timestamp trust anchors default to an empty list, so unless you pass `timestampTrustAnchors`, every time-stamp is reported as `timeStamp.untrusted` and ignored (see §15.8 of the C2PA specification). Validation then checks the signing certificate against the current time, so a manifest signed while the certificate was valid is reported as expired (`signingCredential.expired`) once that certificate has expired, even though it was time-stamped.
+
+Pass the TSA trust anchors so that the time-stamp can be used as the signing time:
+
+```typescript
+const validationResult = await manifests.validate(asset, {
+    trustAnchors: [await fs.readFile('trust-list.pem', 'utf8')],
+    timestampTrustAnchors: [await fs.readFile('tsa-trust-list.pem', 'utf8')],
+});
+```
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Usage in constrained environments
