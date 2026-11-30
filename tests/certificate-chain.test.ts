@@ -392,6 +392,8 @@ describe('Certificate Chain Validation', () => {
     let intermediateKeys: CryptoKeyPair;
     let leafCert: X509Certificate;
     let leafKeys: CryptoKeyPair;
+    let timestampLeafCert: X509Certificate;
+    let timestampLeafKeys: CryptoKeyPair;
     let timestampProvider: LocalTimestampProvider;
     let signer: LocalSigner;
 
@@ -406,11 +408,19 @@ describe('Certificate Chain Validation', () => {
         [rootKeys, rootCert] = await createRootCertificate();
         [intermediateKeys, intermediateCert] = await createIntermediateCertificate(rootCert, rootKeys);
         [leafKeys, leafCert] = await createLeafCertificate(intermediateCert, intermediateKeys);
-
-        // Create a timestamp provider backed by the leaf certificate
-        timestampProvider = new LocalTimestampProvider(leafCert, await toPkcs8Bytes(leafKeys.privateKey), [
+        [timestampLeafKeys, timestampLeafCert] = await createLeafCertificate(
             intermediateCert,
-        ]);
+            intermediateKeys,
+            undefined,
+            { ExtendedKeyUsageExtension: new ExtendedKeyUsageExtension([ExtendedKeyUsage.timeStamping], true) },
+        );
+
+        // Create a timestamp provider backed by a dedicated timestamping certificate
+        timestampProvider = new LocalTimestampProvider(
+            timestampLeafCert,
+            await toPkcs8Bytes(timestampLeafKeys.privateKey),
+            [intermediateCert],
+        );
         TrustList.setTimestampTrustAnchors([rootCert]);
 
         // Create a COSE signer backed by the leaf certificate (ES256 / P-256)
@@ -432,11 +442,17 @@ describe('Certificate Chain Validation', () => {
         });
 
         it('should accept valid 2-level chain (root → leaf)', async () => {
-            const [directLeafKeys, directLeafCert] = await createLeafCertificate(rootCert, rootKeys); // Create a leaf certificate directly signed by the root
+            const [directLeafKeys, directLeafCert] = await createLeafCertificate(rootCert, rootKeys);
+            const [directTimestampKeys, directTimestampCert] = await createLeafCertificate(
+                rootCert,
+                rootKeys,
+                undefined,
+                { ExtendedKeyUsageExtension: new ExtendedKeyUsageExtension([ExtendedKeyUsage.timeStamping], true) },
+            );
             // Create timestamp provider
             const otherTimestampProvider = new LocalTimestampProvider(
-                directLeafCert,
-                await toPkcs8Bytes(directLeafKeys.privateKey),
+                directTimestampCert,
+                await toPkcs8Bytes(directTimestampKeys.privateKey),
                 [rootCert],
             );
             // Create a signer
@@ -459,10 +475,7 @@ describe('Certificate Chain Validation', () => {
         it('should accept self-signed root certificate', async () => {
             // Signing directly with the root CA (no leaf) is structurally invalid
             // because the root lacks the required end-entity extensions.
-            const otherTimestampProvider = new LocalTimestampProvider(
-                rootCert,
-                await toPkcs8Bytes(rootKeys.privateKey),
-            );
+            const otherTimestampProvider = timestampProvider;
             const otherSigner = new LocalSigner(
                 await toPkcs8Bytes(rootKeys.privateKey),
                 CoseAlgorithmIdentifier.ES256,
@@ -481,11 +494,7 @@ describe('Certificate Chain Validation', () => {
             // The signer uses the root certificate directly (no chain certs),
             // while the timestamp provider includes the intermediate. The signing
             // credential validation should fail because the root is not a valid leaf.
-            const otherTimestampProvider = new LocalTimestampProvider(
-                rootCert,
-                await toPkcs8Bytes(rootKeys.privateKey),
-                [intermediateCert],
-            );
+            const otherTimestampProvider = timestampProvider;
             const otherSigner = new LocalSigner(
                 await toPkcs8Bytes(rootKeys.privateKey),
                 CoseAlgorithmIdentifier.ES256,
@@ -556,11 +565,7 @@ describe('Certificate Chain Validation', () => {
             );
 
             // Create timestamp provider
-            const otherTimestampProvider = new LocalTimestampProvider(
-                leafCert,
-                await toPkcs8Bytes(leafKeys.privateKey),
-                [intermediateCert],
-            );
+            const otherTimestampProvider = timestampProvider;
             // Create a signer
             const otherSigner = new LocalSigner(
                 await toPkcs8Bytes(leafKeys.privateKey),
@@ -596,11 +601,7 @@ describe('Certificate Chain Validation', () => {
             );
 
             // Create timestamp provider
-            const otherTimestampProvider = new LocalTimestampProvider(
-                leafCert,
-                await toPkcs8Bytes(leafKeys.privateKey),
-                [intermediateCert],
-            );
+            const otherTimestampProvider = timestampProvider;
             // Create a signer
             const otherSigner = new LocalSigner(
                 await toPkcs8Bytes(leafKeys.privateKey),

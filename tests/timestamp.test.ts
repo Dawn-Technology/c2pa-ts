@@ -23,6 +23,9 @@ describe('Timestamp Tests', () => {
             certificateFile: 'tests/fixtures/sample_es256.pem',
             privateKeyFile: 'tests/fixtures/sample_es256.key',
             algorithm: CoseAlgorithmIdentifier.ES256,
+            timestampCertificateFile: 'tests/fixtures/sample_es256_tsa.pem',
+            timestampPrivateKeyFile: 'tests/fixtures/sample_es256.key',
+            timestampChainCertificateFiles: ['tests/fixtures/sample_es256_tsa_root.pem'],
         });
 
         localSigner = signer;

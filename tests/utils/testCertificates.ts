@@ -11,6 +11,9 @@ export interface TestCertificate {
     privateKeyFile: string;
     algorithm: CoseAlgorithmIdentifier;
     trustListFile?: string;
+    timestampCertificateFile?: string;
+    timestampPrivateKeyFile?: string;
+    timestampChainCertificateFiles?: string[];
 }
 
 export const TEST_CERTIFICATES: TestCertificate[] = [
@@ -19,12 +22,18 @@ export const TEST_CERTIFICATES: TestCertificate[] = [
         certificateFile: 'tests/fixtures/sample_es256.pem',
         privateKeyFile: 'tests/fixtures/sample_es256.key',
         algorithm: CoseAlgorithmIdentifier.ES256,
+        timestampCertificateFile: 'tests/fixtures/sample_es256_tsa.pem',
+        timestampPrivateKeyFile: 'tests/fixtures/sample_es256.key',
+        timestampChainCertificateFiles: ['tests/fixtures/sample_es256_tsa_root.pem'],
     },
     {
         name: 'Ed25519 sample certificate',
         certificateFile: 'tests/fixtures/sample_ed25519.pem',
         privateKeyFile: 'tests/fixtures/sample_ed25519.key',
         algorithm: CoseAlgorithmIdentifier.Ed25519,
+        timestampCertificateFile: 'tests/fixtures/sample_ed25519_tsa.pem',
+        timestampPrivateKeyFile: 'tests/fixtures/sample_ed25519.key',
+        timestampChainCertificateFiles: ['tests/fixtures/sample_es256_tsa_root.pem'],
     },
 ];
 
@@ -45,14 +54,39 @@ export async function loadTestCertificate(certificateInfo: TestCertificate): Pro
         .replace(/\s/gm, ''); // Remove whitespace
     const privateKey = new Uint8Array(Buffer.from(base64, 'base64'));
 
-    // Create timestamp provider
-    const timestampProvider = new LocalTimestampProvider(x509Certificate, privateKey);
+    // Create timestamp provider with a certificate dedicated to timestamping.
+    const timestampCertificateData = await fs.readFile(
+        certificateInfo.timestampCertificateFile ?? certificateInfo.certificateFile,
+    );
+    const timestampCertificatePem = new X509Certificate(timestampCertificateData);
+    const timestampCertificate = new X509Certificate(timestampCertificatePem.rawData);
+    const timestampPrivateKeyData =
+        certificateInfo.timestampPrivateKeyFile ?
+            await fs.readFile(certificateInfo.timestampPrivateKeyFile)
+        :   privateKeyData;
+    const timestampPrivateKeyBase64 = timestampPrivateKeyData
+        .toString()
+        .replace(/-{5}(BEGIN|END) .*-{5}/gm, '')
+        .replace(/\s/gm, '');
+    const timestampPrivateKey = new Uint8Array(Buffer.from(timestampPrivateKeyBase64, 'base64'));
+    const timestampChainCertificates = await Promise.all(
+        (certificateInfo.timestampChainCertificateFiles ?? []).map(
+            async file => new X509Certificate(await fs.readFile(file)),
+        ),
+    );
+    const timestampProvider = new LocalTimestampProvider(
+        timestampCertificate,
+        timestampPrivateKey,
+        timestampChainCertificates,
+    );
 
     const signer = new LocalSigner(privateKey, certificateInfo.algorithm, x509Certificate);
 
     // Set trust list
     await setTrustList(certificateInfo.trustListFile);
-    TrustList.setTimestampTrustAnchors([x509Certificate]);
+    TrustList.setTimestampTrustAnchors(
+        timestampChainCertificates.length ? timestampChainCertificates : [timestampCertificate],
+    );
     return { signer, timestampProvider };
 }
 

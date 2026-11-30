@@ -467,7 +467,7 @@ export class Signature {
             return ValidationStatusCode.TimeStampOutsideValidity;
         }
 
-        const signerCertificateValidation = this.validateCertificate(signerX509Certificate, timestamp, false);
+        const signerCertificateValidation = this.validateTimestampSignerCertificate(signerX509Certificate, timestamp);
         if (signerCertificateValidation !== ValidationStatusCode.SigningCredentialTrusted) {
             return ValidationStatusCode.TimeStampUntrusted;
         }
@@ -484,10 +484,32 @@ export class Signature {
             intermediateCertificates,
             timestampTrustAnchors,
         );
-
         return chainValidation === ValidationStatusCode.SigningCredentialTrusted ?
                 ValidationStatusCode.TimeStampTrusted
             :   ValidationStatusCode.TimeStampUntrusted;
+    }
+
+    private validateTimestampSignerCertificate(
+        certificate: X509Certificate,
+        validityTimestamp: Date,
+    ): ValidationStatusCode {
+        const basicConstraints = certificate.getExtension(BasicConstraintsExtension);
+        const keyUsages = certificate.getExtension(KeyUsagesExtension);
+        const extendedKeyUsages = certificate.getExtension(ExtendedKeyUsageExtension);
+
+        if (basicConstraints?.ca) return ValidationStatusCode.SigningCredentialInvalid;
+        if (!keyUsages?.critical || !(keyUsages.usages & KeyUsageFlags.digitalSignature)) {
+            return ValidationStatusCode.SigningCredentialInvalid;
+        }
+        if (
+            !extendedKeyUsages?.critical ||
+            extendedKeyUsages.usages.length !== 1 ||
+            !extendedKeyUsages.usages.includes(ExtendedKeyUsage.timeStamping)
+        ) {
+            return ValidationStatusCode.SigningCredentialInvalid;
+        }
+
+        return this.validateCertificate(certificate, validityTimestamp, false);
     }
 
     private getTimestampWithoutVerification(): Date | undefined {
