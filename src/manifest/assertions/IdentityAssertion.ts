@@ -252,7 +252,7 @@ export class IdentityAssertion extends Assertion {
         const isSingleSigner = !Array.isArray(identitySigners);
         const signers: IdentitySigner[] = isSingleSigner ? [identitySigners] : identitySigners;
         const identityAssertions: IdentityAssertion[] = [];
-        for (const identitySigner of signers) {
+        for (const [i, identitySigner] of signers.entries()) {
             // Create an ICA (identity claims aggregation) assertion with placeholder values
             const identityAssertion = new IdentityAssertion();
             // Set preliminary values with placeholder hash
@@ -274,6 +274,9 @@ export class IdentityAssertion extends Assertion {
                 manifest,
             );
 
+            if (i > 0) {
+                identityAssertion.labelSuffix = i;
+            }
             manifest.addAssertion(identityAssertion);
             identityAssertions.push(identityAssertion);
         }

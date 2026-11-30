@@ -275,6 +275,41 @@ describe('Identity Assertion with Multiple Roles', function () {
     });
 });
 
+describe('Identity Assertion with Multiple Signers', function () {
+    it('assigns unique labels to identity assertions', async function () {
+        const { signer } = await loadTestCertificate(TEST_CERTIFICATES[0]);
+        const buf = await fs.readFile(sourceFile);
+        const asset = await JPEG.create(buf);
+        const manifestStore = new ManifestStore();
+        const manifest = manifestStore.createManifest({
+            assetFormat: 'image/jpeg',
+            instanceID: 'multi-signer-test',
+            defaultHashAlgorithm: 'SHA-256',
+            signer,
+        });
+
+        const { identityAssertion } = await IdentityAssertion.create(manifest, asset, [
+            await loadIdentitySigner(TEST_IDENTITIES[0]),
+            await loadIdentitySigner(TEST_IDENTITIES[1]),
+        ]);
+
+        assert.ok(Array.isArray(identityAssertion));
+        assert.deepEqual(
+            identityAssertion.map(assertion => assertion.fullLabel),
+            [AssertionLabels.identity, `${AssertionLabels.identity}__1`],
+        );
+        assert.deepEqual(
+            manifest.claim?.assertions
+                .filter(assertion => assertion.uri.includes(AssertionLabels.identity))
+                .map(assertion => assertion.uri),
+            [
+                `self#jumbf=c2pa.assertions/${AssertionLabels.identity}`,
+                `self#jumbf=c2pa.assertions/${AssertionLabels.identity}__1`,
+            ],
+        );
+    });
+});
+
 describe('Identity Assertion with Optional Fields', function () {
     let manifest: Manifest | undefined;
     const targetFileOptional = 'tests/fixtures/dawn-technology-icon-signed-optional-fields.jpg';
