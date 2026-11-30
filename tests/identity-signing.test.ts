@@ -263,9 +263,19 @@ describe('Identity Assertion with Multiple Roles', function () {
             manifest,
         );
 
+        assert.equal(manifest.assertions?.assertions.length, 2);
+        assert.deepEqual(identityAssertion.signerPayload.role, [
+            NamedActorRole.Creator,
+            NamedActorRole.Editor,
+            NamedActorRole.Contributor,
+        ]);
+
         await manifest.sign(signer, timestampProvider);
         await asset.writeManifestJUMBF(manifestStore.getBytes());
         await fs.writeFile(targetFileMultiRole, await asset.getDataRange());
+
+        const writtenBuf = await fs.readFile(targetFileMultiRole);
+        assert.ok(await JPEG.canRead(writtenBuf), 'written file is not a JPEG');
     });
 
     it('verify identity assertion with multiple roles', async function () {
@@ -422,9 +432,17 @@ describe('Identity Assertion with Optional Fields', function () {
             manifest,
         );
 
+        assert.equal(manifest.assertions?.assertions.length, 2);
+        assert.deepEqual(identityAssertion.signerPayload.role, [NamedActorRole.Publisher]);
+        assert.deepEqual(identityAssertion.signerPayload.expected_partial_claim, expectedPartialClaim);
+        assert.deepEqual(identityAssertion.signerPayload.expected_claim_generator, expectedClaimGenerator);
+
         await manifest.sign(signer, timestampProvider);
         await asset.writeManifestJUMBF(manifestStore.getBytes());
         await fs.writeFile(targetFileOptional, await asset.getDataRange());
+
+        const writtenBuf = await fs.readFile(targetFileOptional);
+        assert.ok(await JPEG.canRead(writtenBuf), 'written file is not a JPEG');
     });
 
     it('verify identity assertion with optional fields', async function () {

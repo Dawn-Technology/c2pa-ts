@@ -142,7 +142,7 @@ export class BinaryHelper {
         if (typeof globalThis.btoa === 'function') {
             let binary = '';
             for (let i = 0; i < bytes.byteLength; i++) {
-                binary += String.fromCharCode(bytes[i]);
+                binary += String.fromCodePoint(bytes[i]);
             }
             return globalThis.btoa(binary);
         }
@@ -174,7 +174,10 @@ export class BinaryHelper {
             const binary = globalThis.atob(base64String);
             const bytes = new Uint8Array(binary.length);
             for (let i = 0; i < binary.length; i++) {
-                bytes[i] = binary.charCodeAt(i);
+                const cp = binary.codePointAt(i);
+                if (cp) {
+                    bytes[i] = cp;
+                }
             }
             return bytes;
         }
@@ -188,6 +191,9 @@ export class BinaryHelper {
      * @returns The base64url encoded string
      */
     public static bytesToBase64Url(bytes: Uint8Array): string {
-        return BinaryHelper.bytesToBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+        return BinaryHelper.bytesToBase64(bytes)
+            .replaceAll(/\+/g, '-')
+            .replaceAll(/\//g, '_')
+            .replaceAll(/={1,2}$/g, '');
     }
 }
