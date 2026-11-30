@@ -1,8 +1,6 @@
 import { Asset } from '../../asset';
 import { IdentityClaimsAggregation, IdentitySigner, isEmptyOrMissing, NamedActorRole, SignatureType } from '../../cawg';
-import { Signer } from '../../cose';
 import * as JUMBF from '../../jumbf';
-import { TimestampProvider } from '../../rfc3161';
 import { BinaryHelper } from '../../util';
 import { Claim } from '../Claim';
 import { Manifest } from '../Manifest';
@@ -215,8 +213,9 @@ export class IdentityAssertion extends Assertion {
     }
 
     /**
-     * Adds a data hash assertion (`c2pa.hash.data`, SHA-256) and one or more identity assertions to the manifest,
-     * then signs it.
+     * Adds a data hash assertion (`c2pa.hash.data`, SHA-256) and one or more identity assertions to the manifest.
+     * The identity assertions are fully populated, but the manifest is not signed: the caller must call
+     * `manifest.sign()` afterwards, which signs the claim once.
      *
      * The hard binding is always created here: `create()` adds a new `c2pa.hash.data` assertion and points the
      * identity assertion(s) at it via a placeholder URL. Callers must not add their own hard binding assertion to
@@ -225,22 +224,16 @@ export class IdentityAssertion extends Assertion {
     public static async create(
         manifest: Manifest,
         asset: Asset,
-        signer: Signer,
-        timestampProvider: TimestampProvider,
         identitySigners: IdentitySigner,
     ): Promise<{ dataHashAssertion: DataHashAssertion; identityAssertion: IdentityAssertion }>;
     public static async create(
         manifest: Manifest,
         asset: Asset,
-        signer: Signer,
-        timestampProvider: TimestampProvider,
         identitySigners: IdentitySigner[],
     ): Promise<{ dataHashAssertion: DataHashAssertion; identityAssertion: IdentityAssertion[] }>;
     public static async create(
         manifest: Manifest,
         asset: Asset,
-        signer: Signer,
-        timestampProvider: TimestampProvider,
         identitySigners: IdentitySigner | IdentitySigner[],
     ): Promise<{ dataHashAssertion: DataHashAssertion; identityAssertion: IdentityAssertion | IdentityAssertion[] }> {
         // Create a data hash assertion (hard binding)
@@ -282,19 +275,19 @@ export class IdentityAssertion extends Assertion {
         // Update the hard binding with the asset
         await dataHashAssertion.updateWithAsset(asset);
 
-        // First signing pass populates claim assertion hashes used by hard-binding validation.
-        await manifest.sign(signer, timestampProvider);
-
         if (!manifest.claim) {
-            throw new Error('Manifest claim is missing after signing');
+            throw new Error('Manifest claim is missing');
         }
         const hardBindingRef = manifest.claim.assertions.find(
             ref => ref.uri === `self#jumbf=c2pa.assertions/${dataHashAssertion.fullLabel}`,
         );
 
         if (!hardBindingRef) {
-            throw new Error('Hard binding reference is missing after signing');
+            throw new Error('Hard binding reference is missing');
         }
+
+        // Compute the hard binding hash directly; the claim signature is not needed for it.
+        await manifest.updateHashedReference(hardBindingRef);
 
         for (let i = 0; i < identityAssertions.length; i++) {
             const identityAssertion = identityAssertions[i];

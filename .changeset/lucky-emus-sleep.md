@@ -11,7 +11,7 @@ Adds support for **creating** CAWG identity assertions (`cawg.identity`, spec v1
   - `IdentitySigner` interface and `LocalIdentitySigner` (private key based, derives a default `did:jwk` issuer)
 - `IdentityAssertion` (`src/manifest/assertions`):
   - Reads and writes `cawg.identity` assertions (`signer_payload`, `signature`, `pad1`, `pad2`)
-  - `IdentityAssertion.create()` adds the hard binding and one or more identity assertions, reserves space, and fills in the ICA signature
+  - `IdentityAssertion.create()` adds the hard binding and one or more identity assertions, reserves space, and fills in the ICA signature; the caller then calls `manifest.sign()` once
 - `AssertionStore` creates `IdentityAssertion` for the `cawg.identity` label and exposes `getIdentityAssertions()`
 - `ValidationStatusCode`: added the `cawg.identity.*` and `cawg.ica.*` codes defined by the spec
 - `CBORBox`: key `3` (content type) is now mapped to an integer

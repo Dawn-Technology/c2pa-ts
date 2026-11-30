@@ -49,7 +49,7 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
                 });
 
                 const identitySigner = await loadIdentitySigner(TEST_IDENTITIES[0]);
-                await IdentityAssertion.create(manifest, asset, signer, timestampProvider, identitySigner);
+                await IdentityAssertion.create(manifest, asset, identitySigner);
 
                 // Create the manifest signature
                 await manifest.sign(signer, timestampProvider);

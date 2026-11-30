@@ -238,6 +238,7 @@ export class Manifest implements ManifestComponent {
     public async updateHashedReference(reference: HashedURI): Promise<void> {
         if (!this.claim) throw new Error('Manifest must have a claim');
 
+        this.populateComponentStore();
         const referencedComponent = this.getComponentByURL(reference.uri);
         if (!referencedComponent) throw new Error(`Invalid hash reference to ${reference.uri}`);
 
