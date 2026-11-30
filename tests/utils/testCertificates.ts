@@ -94,7 +94,19 @@ export async function loadTestCertificate(certificateInfo: TestCertificate): Pro
 export function getExpectedValidationStatusEntries(manifestLabel: string | undefined) {
     return [
         {
+            code: ValidationStatusCode.TimeStampValidated,
+            explanation: undefined,
+            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+            success: true,
+        },
+        {
             code: ValidationStatusCode.TimeStampTrusted,
+            explanation: undefined,
+            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+            success: true,
+        },
+        {
+            code: ValidationStatusCode.ClaimSignatureInsideValidity,
             explanation: undefined,
             url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
             success: true,
@@ -129,7 +141,19 @@ export function getExpectedValidationStatusEntries(manifestLabel: string | undef
 export function getExpectedValidationStatusEntriesInvalid(manifestLabel: string | undefined) {
     return [
         {
+            code: ValidationStatusCode.TimeStampValidated,
+            explanation: undefined,
+            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+            success: true,
+        },
+        {
             code: ValidationStatusCode.TimeStampTrusted,
+            explanation: undefined,
+            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+            success: true,
+        },
+        {
+            code: ValidationStatusCode.ClaimSignatureInsideValidity,
             explanation: undefined,
             url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
             success: true,
@@ -158,7 +182,19 @@ export function getExpectedValidationStatusEntriesInvalid(manifestLabel: string 
 export function getExpectedValidationStatusEntriesUntrusted(manifestLabel: string | undefined) {
     return [
         {
+            code: ValidationStatusCode.TimeStampValidated,
+            explanation: undefined,
+            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+            success: true,
+        },
+        {
             code: ValidationStatusCode.TimeStampTrusted,
+            explanation: undefined,
+            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+            success: true,
+        },
+        {
+            code: ValidationStatusCode.ClaimSignatureInsideValidity,
             explanation: undefined,
             url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
             success: true,
@@ -186,6 +222,12 @@ export function getExpectedValidationStatusEntriesUntrusted(manifestLabel: strin
 
 export function getExpectedValidationStatusEntriesUntrustedTimeStamp(manifestLabel: string | undefined) {
     return [
+        {
+            code: ValidationStatusCode.TimeStampValidated,
+            explanation: undefined,
+            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+            success: true,
+        },
         {
             code: ValidationStatusCode.TimeStampUntrusted,
             explanation: undefined,
@@ -222,6 +264,12 @@ export function getExpectedValidationStatusEntriesUntrustedTimeStamp(manifestLab
 export function getExpectedValidationStatusEntriesWrongTimeStamp(manifestLabel: string | undefined) {
     return [
         {
+            code: ValidationStatusCode.TimeStampValidated,
+            explanation: undefined,
+            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+            success: true,
+        },
+        {
             code: ValidationStatusCode.TimeStampOutsideValidity,
             explanation:
                 "The signed time-stamp attribute in the signature was created outside the validity period of the TSA's certificate.",
@@ -251,6 +299,12 @@ export function getExpectedValidationStatusEntriesWrongTimeStamp(manifestLabel: 
 
 export function getExpectedValidationStatusEntriesClaimSignatureOutsideValidity(manifestLabel: string | undefined) {
     return [
+        {
+            code: ValidationStatusCode.TimeStampValidated,
+            explanation: undefined,
+            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+            success: true,
+        },
         {
             code: ValidationStatusCode.TimeStampTrusted,
             explanation: undefined,

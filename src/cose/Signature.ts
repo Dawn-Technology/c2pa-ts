@@ -335,6 +335,7 @@ export class Signature {
                     tstInfo.genTime,
                     timestampTrustAnchors,
                 );
+                result.addInformational(ValidationStatusCode.TimeStampValidated, sourceBox);
                 if (trust === ValidationStatusCode.TimeStampOutsideValidity) {
                     result.addInformational(
                         trust,
@@ -354,13 +355,15 @@ export class Signature {
                 // The trusted time must fall within the signing credential's validity period (spec 15.8)
                 if (
                     this.certificate &&
-                    (tstInfo.genTime <= this.certificate.notBefore || tstInfo.genTime >= this.certificate.notAfter)
+                    (tstInfo.genTime < this.certificate.notBefore || tstInfo.genTime > this.certificate.notAfter)
                 ) {
                     result.addError(
                         ValidationStatusCode.ClaimSignatureOutsideValidity,
                         sourceBox,
                         'The claim signature referenced in the claim was created outside the validity period of the signing credential.',
                     );
+                } else {
+                    result.addInformational(ValidationStatusCode.ClaimSignatureInsideValidity, sourceBox);
                 }
                 break;
             } catch {
@@ -463,7 +466,7 @@ export class Signature {
 
         const signerX509Certificate = new X509Certificate(signerCertificate.toSchema().toBER());
 
-        if (timestamp <= signerX509Certificate.notBefore || timestamp >= signerX509Certificate.notAfter) {
+        if (timestamp < signerX509Certificate.notBefore || timestamp > signerX509Certificate.notAfter) {
             return ValidationStatusCode.TimeStampOutsideValidity;
         }
 

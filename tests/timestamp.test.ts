@@ -62,7 +62,9 @@ describe('Timestamp Tests', () => {
 
             const result = await signature.validate(payload);
 
+            assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.TimeStampValidated));
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.TimeStampTrusted));
+            assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.ClaimSignatureInsideValidity));
             assert.ok(result.isValid);
         });
 

@@ -472,7 +472,7 @@ describe('Certificate Chain Validation', () => {
             assert.ok(validationResult.isValid, 'Validation result invalid');
         });
 
-        it('should accept self-signed root certificate', async () => {
+        it('should flag self-signed root certificate as invalid', async () => {
             // Signing directly with the root CA (no leaf) is structurally invalid
             // because the root lacks the required end-entity extensions.
             const otherTimestampProvider = timestampProvider;
