@@ -15,11 +15,7 @@ import * as pkijs from 'pkijs';
 import { Crypto } from '../crypto';
 import * as JUMBF from '../jumbf';
 import { CBORBox } from '../jumbf';
-<<<<<<< HEAD
 import { ValidationError, ValidationResult, ValidationStatusCode } from '../manifest';
-=======
-import { CawgValidationOptions, ValidationError, ValidationResult, ValidationStatusCode } from '../manifest';
->>>>>>> 2eff889 (timestamp bug fix)
 import { Timestamp, TimestampProvider } from '../rfc3161';
 import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
