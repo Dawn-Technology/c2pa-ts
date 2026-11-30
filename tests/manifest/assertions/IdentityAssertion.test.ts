@@ -215,6 +215,21 @@ describe('IdentityAssertion Tests', function () {
         );
     });
 
+    it('omits empty roles and unset optional fields', function () {
+        const constructedAssertion = new IdentityAssertion();
+        constructedAssertion.setSignerPayload([], SignatureType.X509Cose, []);
+
+        const box = constructedAssertion.generateJUMBFBox(claim);
+        const content = (box.contentBoxes[0] as CBORBox).content as {
+            signer_payload: Record<string, unknown>;
+        };
+
+        assert.equal('role' in content.signer_payload, false);
+        assert.equal('expected_partial_claim' in content.signer_payload, false);
+        assert.equal('expected_claim_generator' in content.signer_payload, false);
+        assert.equal('expected_countersigners' in content.signer_payload, false);
+    });
+
     it('create assertion with pad2', function () {
         const constructedAssertion = new IdentityAssertion();
 
