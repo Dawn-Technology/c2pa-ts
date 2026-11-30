@@ -476,7 +476,8 @@ describe('Identity Assertion expected_claim_generator Validation', function () {
         await fs.writeFile(targetFileCorrect, await asset.getDataRange());
     });
 
-    it('validates correct expected_claim_generator does not emit mismatch', async function () {
+    // Skipped until #604 emits IdentityExpectedClaimGeneratorMismatch; until then this passes vacuously.
+    it.skip('validates correct expected_claim_generator does not emit mismatch', async function () {
         if (!certHash) return;
 
         const buf = await fs.readFile(targetFileCorrect).catch(() => undefined);
