@@ -1,5 +1,5 @@
 import { AsnConvert } from '@peculiar/asn1-schema';
-import { Certificate as ASN1Certificate, Version as ASN1Version } from '@peculiar/asn1-x509';
+import { Certificate as ASN1Certificate, Version as ASN1Version, Name, NameConstraints } from '@peculiar/asn1-x509';
 import {
     AuthorityKeyIdentifierExtension,
     BasicConstraintsExtension,
@@ -653,6 +653,8 @@ export class Signature {
         if (rawCertificate.issuerUniqueID !== undefined || rawCertificate.subjectUniqueID !== undefined)
             return ValidationStatusCode.SigningCredentialInvalid;
 
+        if (!Signature.validateCriticalExtensions(certificate)) return ValidationStatusCode.SigningCredentialInvalid;
+
         if (certificate.subject === certificate.issuer) {
             // If self signed, disallow for manifest signing
             if (isUsedForManifestSigning) return ValidationStatusCode.SigningCredentialInvalid;
@@ -737,6 +739,22 @@ export class Signature {
         return undefined;
     }
 
+    private static validateCriticalExtensions(certificate: X509Certificate): boolean {
+        const supportedExtensions = new Set([
+            '2.5.29.14', // subjectKeyIdentifier
+            '2.5.29.15', // keyUsage
+            '2.5.29.17', // subjectAltName
+            '2.5.29.19', // basicConstraints
+            '2.5.29.30', // nameConstraints
+            '2.5.29.35', // authorityKeyIdentifier
+            '2.5.29.37', // extendedKeyUsage
+        ]);
+
+        return certificate.extensions.every(
+            extension => !extension.critical || supportedExtensions.has(extension.type),
+        );
+    }
+
     private static validateCertificateAlgorithm(certificate: X509Certificate): ValidationStatusCode | undefined {
         const signatureAlgorithm = certificate.signatureAlgorithm;
         if (
@@ -780,6 +798,8 @@ export class Signature {
     }
 
     private static keyIdsMatch(cert: X509Certificate, issuer: X509Certificate): boolean {
+        if (cert.issuer !== issuer.subject) return false;
+
         const aki = cert.getExtension(AuthorityKeyIdentifierExtension)?.keyId;
         const ski = issuer.getExtension(SubjectKeyIdentifierExtension)?.keyId;
         if (!aki || !ski) return false;
@@ -810,6 +830,28 @@ export class Signature {
             // This can occur with malformed ECDSA signatures
             return false;
         }
+    }
+
+    private static validateNameConstraints(issuer: X509Certificate, subject: X509Certificate): boolean {
+        const extension = issuer.extensions.find(extension => extension.type === '2.5.29.30');
+        if (!extension) return true;
+
+        let constraints: NameConstraints;
+        try {
+            constraints = AsnConvert.parse(extension.value, NameConstraints);
+        } catch {
+            return false;
+        }
+
+        const subjectName = new Uint8Array(AsnConvert.serialize(subject.subjectName));
+        const matches = (subtree: { base: { directoryName?: Name } }): boolean => {
+            if (!subtree.base.directoryName) return false;
+            return BinaryHelper.bufEqual(new Uint8Array(AsnConvert.serialize(subtree.base.directoryName)), subjectName);
+        };
+
+        if (constraints.excludedSubtrees?.some(matches)) return false;
+        if (constraints.permittedSubtrees && !constraints.permittedSubtrees.some(matches)) return false;
+        return true;
     }
 
     /**
@@ -853,17 +895,20 @@ export class Signature {
                 }
             }
 
-            // Search issuer in intermediates
-            const issuer = (intermediates || []).find(intermediate => {
-                return Signature.keyIdsMatch(current, intermediate);
-            });
+            // Search all matching issuers because multiple certificates may share an SKI.
+            const candidateIntermediates = (intermediates || []).filter(intermediate =>
+                Signature.keyIdsMatch(current, intermediate),
+            );
 
-            if (!issuer) {
-                return ValidationStatusCode.SigningCredentialUntrusted;
+            let issuer: X509Certificate | undefined;
+            for (const candidate of candidateIntermediates) {
+                if (await this.validateChainCertificate(current, candidate, timestamp, seen.size)) {
+                    issuer = candidate;
+                    break;
+                }
             }
 
-            // Signature check and validate certificate and timestamp for the issuer
-            if (!(await this.validateChainCertificate(current, issuer, timestamp, seen.size))) {
+            if (!issuer) {
                 return ValidationStatusCode.SigningCredentialUntrusted;
             }
 
@@ -894,6 +939,10 @@ export class Signature {
         intermediatesBelow: number,
     ): Promise<boolean> {
         if (!Signature.canIssueCertificates(issuer, intermediatesBelow)) {
+            return false;
+        }
+
+        if (!Signature.validateNameConstraints(issuer, current)) {
             return false;
         }
 
