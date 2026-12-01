@@ -7,7 +7,6 @@ import {
     CawgValidationOptions,
     ManifestStore,
     ValidationError,
-    ValidationOptions,
     ValidationResult,
     ValidationStatusCode,
 } from '../../src/manifest';
@@ -234,12 +233,17 @@ const testIdentityFiles: Record<string, TestIdentityExpectations> = {
     },
 };
 
-let validationOptions: ValidationOptions = {};
+let validationOptions: CawgValidationOptions = {};
 
 beforeAll(async () => {
     validationOptions = {
         trustAnchors: await getTrustAnchors(),
         timestampTrustAnchors: await getTimestampTrustAnchors(),
+        cawg: {
+            trustedIcaIssuers: [
+                'did:jwk:eyJhbGciOiJFZERTQSIsImt0eSI6Ik9LUCIsImNydiI6IkVkMjU1MTkiLCJ4IjoiTXA1LTBlODNuTmdRaGRoQlc4UnNoa2p5OTBzYTFBOUpJemtJdGNEcUN1SSJ9',
+            ],
+        },
     };
 });
 

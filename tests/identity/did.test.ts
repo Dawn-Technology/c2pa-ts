@@ -353,6 +353,7 @@ describe('DID validation', () => {
                     coseSign1,
                     signerPayload,
                     AssertionLabels.identity,
+                    { trustedIcaIssuers: [fixture.issuerDid] },
                 );
                 const result = await icaValidator.validateIcaCredential();
                 const errors = failedCodes(result);

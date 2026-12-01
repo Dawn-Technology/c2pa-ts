@@ -367,9 +367,9 @@ export class IdentityClaimsAggregationValidator {
             .map(did => did.trim())
             .filter(Boolean);
 
-        // Keep backwards-compatible permissive mode when no explicit trust policy is configured.
+        // If no trusted issuers are configured, reject all
         if (!trustedIcaIssuers.length) {
-            return true;
+            return false;
         }
 
         const normalizeDid = (did: string): string => {

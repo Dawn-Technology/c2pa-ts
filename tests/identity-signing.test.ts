@@ -8,6 +8,7 @@ import { CBORBox, SuperBox } from '../src/jumbf';
 import {
     Assertion,
     AssertionLabels,
+    CawgValidationOptions,
     DataHashAssertion,
     IdentityAssertion,
     Manifest,
@@ -147,7 +148,14 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
                 assert.deepEqual(identityAssertion.signerPayload.role, [NamedActorRole.Creator]);
                 assert.equal(identityAssertion.signerPayload.referenced_assertions.length, 1);
 
-                const { validationOptions } = await loadTestCertificate(certificate);
+                const { validationOptions } = (await loadTestCertificate(certificate)) as {
+                    validationOptions: CawgValidationOptions;
+                };
+                validationOptions.cawg = {
+                    trustedIcaIssuers: [
+                        'did:jwk:eyJjcnYiOiJQLTI1NiIsImt0eSI6IkVDIiwieCI6InQ3cE0zWHRYcGU5MXJ6V2JIUmY3LVpDcGY5NjdBTXhoX0FEN0dhVERLSGsiLCJ5IjoiUkJjWVJpS2s3ZnZrOTJ6bVBTUWJoYUpiVEhKcENaX0FqbktpS1ItenYtdyJ9',
+                    ],
+                };
                 const validationResult = await manifestStore.validate(asset, validationOptions);
 
                 // Check overall validity
