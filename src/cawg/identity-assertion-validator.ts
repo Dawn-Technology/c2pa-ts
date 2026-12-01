@@ -136,17 +136,6 @@ export class IdentityAssertionValidator {
             await this.validateExpectedCountersigners(payload.expected_countersigners);
         }
 
-        // Step 10: Validate signature based on sig_type
-        // This is delegated to credential-type-specific validators
-        if (this.result.isValid) {
-            // If no failures so far, consider it well-formed at minimum
-            this.result.addInformational(
-                ValidationStatusCode.WellFormed,
-                this.sourceBox,
-                'Identity assertion is well-formed',
-            );
-        }
-
         return this.result;
     }
 
