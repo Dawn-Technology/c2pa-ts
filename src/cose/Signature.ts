@@ -671,7 +671,7 @@ export class Signature {
         }
 
         // Check timestamp
-        if (certificate.notBefore >= validityTimestamp || certificate.notAfter <= validityTimestamp)
+        if (certificate.notBefore > validityTimestamp || certificate.notAfter < validityTimestamp)
             return ValidationStatusCode.SigningCredentialExpired;
 
         return ValidationStatusCode.SigningCredentialTrusted;
