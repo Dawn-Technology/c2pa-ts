@@ -1,5 +1,5 @@
 import { AsnConvert } from '@peculiar/asn1-schema';
-import { Certificate as ASN1Certificate, Version as ASN1Version, Name, NameConstraints } from '@peculiar/asn1-x509';
+import { Certificate as ASN1Certificate, Version as ASN1Version } from '@peculiar/asn1-x509';
 import {
     AuthorityKeyIdentifierExtension,
     BasicConstraintsExtension,
@@ -741,7 +741,6 @@ export class Signature {
             '2.5.29.15', // keyUsage
             '2.5.29.17', // subjectAltName
             '2.5.29.19', // basicConstraints
-            '2.5.29.30', // nameConstraints
             '2.5.29.35', // authorityKeyIdentifier
             '2.5.29.37', // extendedKeyUsage
         ]);
@@ -826,28 +825,6 @@ export class Signature {
             // This can occur with malformed ECDSA signatures
             return false;
         }
-    }
-
-    private static validateNameConstraints(issuer: X509Certificate, subject: X509Certificate): boolean {
-        const extension = issuer.extensions.find(extension => extension.type === '2.5.29.30');
-        if (!extension) return true;
-
-        let constraints: NameConstraints;
-        try {
-            constraints = AsnConvert.parse(extension.value, NameConstraints);
-        } catch {
-            return false;
-        }
-
-        const subjectName = new Uint8Array(AsnConvert.serialize(subject.subjectName));
-        const matches = (subtree: { base: { directoryName?: Name } }): boolean => {
-            if (!subtree.base.directoryName) return false;
-            return BinaryHelper.bufEqual(new Uint8Array(AsnConvert.serialize(subtree.base.directoryName)), subjectName);
-        };
-
-        if (constraints.excludedSubtrees?.some(matches)) return false;
-        if (constraints.permittedSubtrees && !constraints.permittedSubtrees.some(matches)) return false;
-        return true;
     }
 
     /**
@@ -935,10 +912,6 @@ export class Signature {
         intermediatesBelow: number,
     ): Promise<boolean> {
         if (!Signature.canIssueCertificates(issuer, intermediatesBelow)) {
-            return false;
-        }
-
-        if (!Signature.validateNameConstraints(issuer, current)) {
             return false;
         }
 
