@@ -165,6 +165,8 @@ export enum ValidationStatusCode {
     IdentityExpectedCountersignerMismatch = 'cawg.identity.expected_countersigner.mismatch',
     /** Expected identity assertion is missing from the manifest */
     IdentityExpectedCountersignerMissing = 'cawg.identity.expected_countersigner.missing',
+    /** Expected countersigner checks that are not implemented yet (partial claim hash and credentials) */
+    IdentityExpectedCountersignerUnsupported = 'cawg.identity.expected_countersigner.unsupported',
 
     /**
      * Identity Claims Aggregation (ICA) specific status codes

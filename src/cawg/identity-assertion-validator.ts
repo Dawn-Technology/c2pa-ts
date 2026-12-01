@@ -6,14 +6,7 @@
  */
 
 import * as JUMBF from '../jumbf';
-import {
-    Assertion,
-    CawgTrustConfiguration,
-    Claim,
-    Manifest,
-    ValidationResult,
-    ValidationStatusCode,
-} from '../manifest';
+import { CawgTrustConfiguration, Claim, Manifest, ValidationResult, ValidationStatusCode } from '../manifest';
 import { IdentityAssertion } from '../manifest/assertions/IdentityAssertion';
 import { ExpectedCountersignerMap, HashedUriMap, HashMap, SignatureType, SignerPayloadMap } from './types';
 import {
@@ -257,17 +250,23 @@ export class IdentityAssertionValidator {
     async validateExpectedPartialClaim(payload: SignerPayloadMap): Promise<ValidationResult> {
         if (!payload.expected_partial_claim) return this.result;
 
+        // The hashes of expected countersigners must be zeroed before hashing, which is not implemented yet.
+        // Hashing without that step would report a false mismatch, so report unsupported instead.
+        if (payload.expected_countersigners) {
+            this.result.addInformational(
+                ValidationStatusCode.IdentityExpectedCountersignerUnsupported,
+                this.sourceBox,
+                'expected_partial_claim with expected_countersigners is not supported',
+            );
+            return this.result;
+        }
+
         try {
             // Clone claim and replace hashes with zeros as specified
             const modifiedClaim = structuredClone(this.manifest.claim)!;
 
             // Replace current identity assertion hash with zeros
             this.replaceAssertionHash(modifiedClaim, this.assertionLabel);
-
-            // Replace expected countersigners' hashes with zeros
-            if (payload.expected_countersigners) {
-                // TODO Implementation depends on matching credentials
-            }
 
             // Serialize and hash
             const serialized = serializeClaimData(modifiedClaim);
@@ -354,21 +353,13 @@ export class IdentityAssertionValidator {
                 continue;
             }
 
-            // If expected_credentials is present, validate it
+            // expected_credentials cannot be checked yet, so report it as unsupported rather than matched
             if (matchingEntry.expected_credentials) {
-                // TODO
-                const credentialMatch = await this.validateCountersignerCredentials(
-                    otherAssertion,
-                    matchingEntry.expected_credentials,
+                this.result.addInformational(
+                    ValidationStatusCode.IdentityExpectedCountersignerUnsupported,
+                    this.sourceBox,
+                    'expected_credentials of countersigner is not supported',
                 );
-
-                if (!credentialMatch) {
-                    this.result.addError(
-                        ValidationStatusCode.IdentityExpectedCountersignerMismatch,
-                        this.sourceBox,
-                        'Countersigner credentials do not match expected value',
-                    );
-                }
             }
         }
 
@@ -395,14 +386,6 @@ export class IdentityAssertionValidator {
                 assertion.hash = new Uint8Array(assertion.hash.length);
             }
         }
-    }
-
-    /**
-     * Helper: Validate countersigner credentials
-     */
-    async validateCountersignerCredentials(assertion: Assertion, expectedCredentials: HashMap): Promise<boolean> {
-        // TODO Extract and hash credentials from assertion
-        return true;
     }
 
     /**
