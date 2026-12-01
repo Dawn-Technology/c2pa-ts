@@ -692,6 +692,9 @@ export class Signature {
         if (isUsedForManifestSigning && !(keyUsages.usages & KeyUsageFlags.digitalSignature))
             return ValidationStatusCode.SigningCredentialInvalid;
 
+        // Manifest signing certs must not be CAs
+        if (isUsedForManifestSigning && basicConstraints?.ca) return ValidationStatusCode.SigningCredentialInvalid;
+
         // The certificate signing key usage may only be present for CA certificates
         if (keyUsages.usages & KeyUsageFlags.keyCertSign && !basicConstraints?.ca)
             return ValidationStatusCode.SigningCredentialInvalid;
