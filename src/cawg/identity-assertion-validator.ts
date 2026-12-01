@@ -8,6 +8,7 @@
 import * as JUMBF from '../jumbf';
 import { CawgTrustConfiguration, Claim, Manifest, ValidationResult, ValidationStatusCode } from '../manifest';
 import { IdentityAssertion } from '../manifest/assertions/IdentityAssertion';
+import { ManifestComponentType } from '../manifest/types';
 import { ExpectedCountersignerMap, HashedUriMap, HashMap, SignatureType, SignerPayloadMap } from './types';
 import {
     arrayEquals,
@@ -119,7 +120,7 @@ export class IdentityAssertionValidator {
         }
 
         // Step 6: Verify referenced assertions exist in claim
-        this.validateReferencedAssertions(payload.referenced_assertions);
+        await this.validateReferencedAssertions(payload.referenced_assertions);
 
         // Step 7: Validate expected_partial_claim if present
         if (payload.expected_partial_claim) {
@@ -142,35 +143,28 @@ export class IdentityAssertionValidator {
     /**
      * Validate that all referenced assertions exist in the claim
      */
-    validateReferencedAssertions(references: HashedUriMap[]): void {
+    async validateReferencedAssertions(references: HashedUriMap[]): Promise<void> {
         for (const ref of references) {
-            const claimAssertion = this.manifest.claim?.assertions?.find(assertion => assertion.uri === ref.url);
-
-            if (!claimAssertion) {
+            const referencedComponent = this.manifest.getComponentByURL(ref.url);
+            if (referencedComponent?.componentType !== ManifestComponentType.Assertion) {
                 this.result.addError(
                     ValidationStatusCode.IdentityAssertionMismatch,
                     this.sourceBox,
-                    `Referenced assertion not found in claim: ${ref.url}`,
+                    `Referenced assertion not found: ${ref.url}`,
                 );
                 continue;
             }
 
-            if (!hashMapsEqual({ hash: ref.hash, alg: '' }, { hash: claimAssertion.hash, alg: '' })) {
+            const bytes = referencedComponent.getBytes(this.manifest.claim);
+            const algorithm = ref.alg ?? 'sha256';
+            if (
+                !bytes ||
+                !hashMapsEqual({ hash: ref.hash, alg: '' }, { hash: await computeHash(bytes, algorithm), alg: '' })
+            ) {
                 this.result.addError(
                     ValidationStatusCode.IdentityAssertionMismatch,
                     this.sourceBox,
-                    `Referenced assertion hash does not match claim entry: ${ref.url}`,
-                );
-                continue;
-            }
-
-            const found = this.manifest.assertions?.getAssertionsByLabel(extractAssertionLabel(ref.url) ?? '');
-
-            if (!found || found.length === 0) {
-                this.result.addError(
-                    ValidationStatusCode.IdentityAssertionMismatch,
-                    this.sourceBox,
-                    `Referenced assertion object not found for claim entry: ${ref.url}`,
+                    `Referenced assertion hash does not match: ${ref.url}`,
                 );
             }
         }

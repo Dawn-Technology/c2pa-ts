@@ -3,19 +3,23 @@ import { describe, it } from 'bun:test';
 import type { DIDDocument } from 'did-resolver';
 import { JsonWebKey as DidResolverJsonWebKey } from 'did-resolver';
 import {
+    computeHash,
     didResolver,
+    IdentityAssertionValidator,
     IdentityClaimsAggregation,
+    IdentityClaimsAggregationValidator,
     NamedActorRole,
     SignatureType,
     SUPPORTED_DID_METHODS,
     VerifiedIdentityType,
     type SignerPayloadMap,
 } from '../../src/cawg';
-import { IdentityClaimsAggregationValidator } from '../../src/cawg/identity-claims-aggregation-validator';
 import { CoseAlgorithmIdentifier } from '../../src/cose';
 import { SigStructure } from '../../src/cose/SigStructure';
 import { CBORBox } from '../../src/jumbf';
-import { AssertionLabels, ValidationResult, ValidationStatusCode } from '../../src/manifest';
+import { AssertionLabels, ManifestComponentType, ValidationResult, ValidationStatusCode } from '../../src/manifest';
+import { IdentityAssertion } from '../../src/manifest/assertions/IdentityAssertion';
+import { Manifest } from '../../src/manifest/Manifest';
 
 type SupportedDidMethod = (typeof SUPPORTED_DID_METHODS)[number];
 
@@ -291,6 +295,49 @@ function makeSignerPayload(): SignerPayloadMap {
 function failedCodes(result: ValidationResult): ValidationStatusCode[] {
     return result.statusEntries.filter(entry => !entry.success).map(entry => entry.code);
 }
+
+describe('Identity assertion referenced assertions', () => {
+    async function validateReferencedAssertion(referenceUrl: string): Promise<ValidationResult> {
+        const assertionBytes = new Uint8Array([1, 2, 3, 4]);
+        const referencedAssertion = {
+            componentType: ManifestComponentType.Assertion,
+            getBytes: () => assertionBytes,
+        };
+        const manifest = {
+            claim: { assertions: [] },
+            getComponentByURL: (url: string) => (url === referenceUrl ? referencedAssertion : undefined),
+        } as unknown as Manifest;
+        const identityAssertion = new IdentityAssertion();
+        identityAssertion.signerPayload.referenced_assertions = [
+            {
+                url: referenceUrl,
+                hash: await computeHash(assertionBytes, 'sha256'),
+            },
+        ];
+        const validator = new IdentityAssertionValidator(
+            manifest,
+            identityAssertion,
+            identityAssertion.label,
+            new CBORBox() as unknown as import('../../src/jumbf').SuperBox,
+        );
+
+        await validator.validateReferencedAssertions(identityAssertion.signerPayload.referenced_assertions);
+
+        return validator.result;
+    }
+
+    it('resolves assertions outside created_assertions through the manifest resolver', async () => {
+        const result = await validateReferencedAssertion('self#jumbf=/c2pa/ingredient/c2pa.assertions/c2pa.hash.data');
+
+        assert.ok(!failedCodes(result).includes(ValidationStatusCode.IdentityAssertionMismatch));
+    });
+
+    it('resolves references to created assertions', async () => {
+        const result = await validateReferencedAssertion('self#jumbf=c2pa.assertions/c2pa.hash.data');
+
+        assert.ok(!failedCodes(result).includes(ValidationStatusCode.IdentityAssertionMismatch));
+    });
+});
 
 describe('DID resolver (no mock)', () => {
     for (const method of SUPPORTED_DID_METHODS.filter(
