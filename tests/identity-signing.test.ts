@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import { afterAll, describe, it, test } from 'bun:test';
+import { afterAll, describe, it } from 'bun:test';
 import { JPEG } from '../src/asset';
 import { NamedActorRole, SignatureType, VerifiedIdentity, VerifiedIdentityType } from '../src/cawg';
 import { IdentityClaimsAggregationValidator } from '../src/cawg/identity-claims-aggregation-validator';
@@ -67,7 +67,7 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
                 if (!manifest) assert.fail('Manifest is not available');
 
                 const buf = await fs.readFile(targetFile).catch(() => undefined);
-                if (!buf) return;
+                assert.ok(buf, 'No buffer');
 
                 const asset = await JPEG.create(buf);
                 const jumbf = await asset.getManifestJUMBF();
@@ -115,7 +115,7 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
 
                 // Load the file into a buffer
                 const buf = await fs.readFile(targetFile).catch(() => undefined);
-                if (!buf) return;
+                assert.ok(buf, 'No buffer');
 
                 // Ensure it's a JPEG
                 assert.ok(await JPEG.canRead(buf));
@@ -592,9 +592,9 @@ describe('Identity Assertion expected_claim_generator Validation', function () {
         await fs.writeFile(targetFileCorrect, await asset.getDataRange());
     });
 
-    test.skipIf(!certHash)('validates correct expected_claim_generator does not emit mismatch', async function () {
+    it('validates correct expected_claim_generator does not emit mismatch', async function () {
         const buf = await fs.readFile(targetFileCorrect).catch(() => undefined);
-        if (!buf) return;
+        assert.ok(buf, 'No buffer found');
 
         const asset = await JPEG.create(buf);
         const jumbf = await asset.getManifestJUMBF();

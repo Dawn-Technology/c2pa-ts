@@ -60,7 +60,8 @@ describe('IdentityAssertion Tests', function () {
     };
     const assertion = readIdentityAssertion();
 
-    it.skipIf(!superBox)('construct an assertion from the JUMBF box', function () {
+    it('construct an assertion from the JUMBF box', function () {
+        assert.ok(superBox, 'No superBox');
         const identityAssertion = assertion;
 
         assert.equal(identityAssertion.sourceBox, superBox);
@@ -88,7 +89,8 @@ describe('IdentityAssertion Tests', function () {
         assert.deepEqual(identityAssertion.pad1, exampleIdentityAssertion.pad1);
     });
 
-    it.skipIf(!assertion)('construct a JUMBF box from the assertion', function () {
+    it('construct a JUMBF box from the assertion', function () {
+        assert.ok(assertion, 'No assertion');
         const box = assertion.generateJUMBFBox(claim);
 
         // check that the source box was regenerated
