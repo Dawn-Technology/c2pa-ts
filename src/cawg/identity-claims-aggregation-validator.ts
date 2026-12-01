@@ -292,7 +292,7 @@ export class IdentityClaimsAggregationValidator {
         // If the DID is a did:jwk, we need to remove the padding because the resolver does not accept the = character in the METHOD_ID
         // This is a workaround for the fact that some producers include the padding while others do not.
         if (did?.startsWith('did:jwk:')) {
-            return did.replace(/=/g, '');
+            return did.replaceAll(/=/g, '');
         }
         return did;
     }
@@ -363,9 +363,9 @@ export class IdentityClaimsAggregationValidator {
         }
         // base64url-encode without padding
         const x = btoa(String.fromCodePoint(...bytes))
-            .replace(/\+/g, '-')
-            .replace(/\//g, '_')
-            .replace(/=/g, '');
+            .replaceAll(/\+/g, '-')
+            .replaceAll(/\//g, '_')
+            .replaceAll(/=/g, '');
         return { kty: 'OKP', crv: 'Ed25519', x };
     }
 

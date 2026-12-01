@@ -192,8 +192,8 @@ export class BinaryHelper {
      */
     public static bytesToBase64Url(bytes: Uint8Array): string {
         return BinaryHelper.bytesToBase64(bytes)
-            .replaceAll(/\+/g, '-')
-            .replaceAll(/\//g, '_')
-            .replaceAll(/={1,2}$/g, '');
+            .replaceAll('+', '-')
+            .replaceAll('/', '_')
+            .replace(/={1,2}$/, '');
     }
 }

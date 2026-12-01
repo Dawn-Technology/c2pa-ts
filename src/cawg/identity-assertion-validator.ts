@@ -134,7 +134,7 @@ export class IdentityAssertionValidator {
 
         // Step 9: Validate expected_countersigners if present
         if (payload.expected_countersigners) {
-            await this.validateExpectedCountersigners(payload.expected_countersigners);
+            this.validateExpectedCountersigners(payload.expected_countersigners);
         }
 
         return this.result;
@@ -312,7 +312,7 @@ export class IdentityAssertionValidator {
     /**
      * Validate expected_countersigners field
      */
-    async validateExpectedCountersigners(expectedCountersigners: ExpectedCountersignerMap[]): Promise<void> {
+    validateExpectedCountersigners(expectedCountersigners: ExpectedCountersignerMap[]): void {
         // Find all other identity assertions in the manifest
         let otherIdentityAssertions = this.manifest?.assertions?.getIdentityAssertions() ?? [];
         otherIdentityAssertions = otherIdentityAssertions.filter(a => a !== this.assertion); // Exclude the current assertion being validated
@@ -354,7 +354,7 @@ export class IdentityAssertionValidator {
                 'Expected identity assertion is missing from manifest',
             );
         }
-        return; // TODO Mocked for now until implementation is complete
+        // TODO Mocked for now until implementation is complete
     }
 
     /**

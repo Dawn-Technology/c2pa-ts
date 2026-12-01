@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
-import { afterAll, describe, it } from 'bun:test';
+import { afterAll, describe, it, test } from 'bun:test';
 import { JPEG } from '../src/asset';
 import { NamedActorRole, SignatureType, VerifiedIdentity, VerifiedIdentityType } from '../src/cawg';
 import { IdentityClaimsAggregationValidator } from '../src/cawg/identity-claims-aggregation-validator';
@@ -592,9 +592,7 @@ describe('Identity Assertion expected_claim_generator Validation', function () {
         await fs.writeFile(targetFileCorrect, await asset.getDataRange());
     });
 
-    it('validates correct expected_claim_generator does not emit mismatch', async function () {
-        if (!certHash) return;
-
+    test.skipIf(!certHash)('validates correct expected_claim_generator does not emit mismatch', async function () {
         const buf = await fs.readFile(targetFileCorrect).catch(() => undefined);
         if (!buf) return;
 

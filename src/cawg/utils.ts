@@ -26,24 +26,6 @@ export function validatePadding(pad: Uint8Array): boolean {
 }
 
 /**
- * Convert CBOR byte strings to base64 for JSON representation
- */
-export function bytesToBase64(bytes: Uint8Array): string {
-    const bufferCtor = (globalThis as { Buffer?: typeof Buffer }).Buffer;
-    if (bufferCtor?.from) {
-        return bufferCtor.from(bytes).toString('base64');
-    }
-    if (typeof globalThis.btoa === 'function') {
-        let binary = '';
-        for (let i = 0; i < bytes.byteLength; i++) {
-            binary += String.fromCharCode(bytes[i]);
-        }
-        return globalThis.btoa(binary);
-    }
-    throw new Error('No base64 encoder available in this runtime');
-}
-
-/**
  * Convert base64 string to byte array
  */
 export function base64ToBytes(base64: string | Uint8Array | number[]): Uint8Array {
@@ -179,7 +161,7 @@ export function findDuplicateReferences(references: HashedUriMap[]): HashedUriMa
     const duplicates: HashedUriMap[] = [];
 
     for (const ref of references) {
-        const key = `${ref.url}:${ref.alg}:${bytesToBase64(ref.hash)}`;
+        const key = `${ref.url}:${ref.alg}:${BinaryHelper.bytesToBase64(ref.hash)}`;
         if (seen.has(key)) {
             duplicates.push(ref);
         } else {
