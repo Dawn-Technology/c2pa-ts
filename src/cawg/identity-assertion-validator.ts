@@ -354,7 +354,7 @@ export class IdentityAssertionValidator {
                 'Expected identity assertion is missing from manifest',
             );
         }
-        return; // Mocked for now until implementation is complete
+        return; // TODO Mocked for now until implementation is complete
     }
 
     /**
