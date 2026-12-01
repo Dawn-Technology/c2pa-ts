@@ -5,8 +5,6 @@
 
 Validate the signing certificate chain against trust anchors - ⚠️ Breaking behavior change
 
-**Breaking:** The global `TrustList.trustAnchors`, `TrustList.timestampTrustAnchors`, `TrustList.setTrustAnchors()` and `TrustList.setTimestampTrustAnchors()` have been removed. Pass `trustAnchors` and `timestampTrustAnchors` in the `ValidationOptions` argument of `validate()` instead. Without them, nothing is trusted.
-
 **Breaking:** Signing credentials are now reported as trusted only if a chain can be built to a configured trust anchor (C2PA 2.1 §15.7). Previously, `signingCredential.trusted` was set after structural checks alone.
 
 - If no trust anchors are passed, `validate()` reports `signingCredential.untrusted` and `isValid` is `false`.
