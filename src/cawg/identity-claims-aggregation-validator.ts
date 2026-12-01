@@ -19,7 +19,13 @@ import type {
     SigningAlgorithm,
 } from '../crypto/types';
 import * as JUMBF from '../jumbf';
-import { CawgTrustConfiguration, ValidationResult, ValidationStatusCode } from '../manifest';
+import {
+    CawgTrustConfiguration,
+    IdentityAssertion,
+    Manifest,
+    ValidationResult,
+    ValidationStatusCode,
+} from '../manifest';
 import { BinaryHelper } from '../util';
 import { didResolver } from './did-resolver';
 import {
@@ -43,18 +49,20 @@ export class IdentityClaimsAggregationValidator {
     signerPayload: SignerPayloadMap;
     assertionLabel: string;
     validationOptions?: CawgTrustConfiguration;
+    manifestTimestamp?: Date;
     result: ValidationResult;
 
     constructor(
-        signature: Uint8Array,
-        signerPayload: SignerPayloadMap,
+        manifest: Manifest,
+        assertion: IdentityAssertion,
         assertionLabel: string,
         validationOptions?: CawgTrustConfiguration,
     ) {
-        this.signature = signature;
-        this.signerPayload = signerPayload;
+        this.signature = assertion.signature;
+        this.signerPayload = assertion.signerPayload;
         this.assertionLabel = assertionLabel;
         this.validationOptions = validationOptions;
+        this.manifestTimestamp = manifest.signature?.signatureData.timestamp;
         this.result = new ValidationResult();
     }
 
@@ -187,13 +195,12 @@ export class IdentityClaimsAggregationValidator {
 
             // Step 8: Verify timestamp if present
             const timestamp = this.extractTimestamp(coseSign1);
+            let sigTst2Timestamp: Date | undefined;
             if (timestamp) {
-                const timestampValid = await this.validateTimestamp(
-                    timestamp,
-                    coseSign1.protectedHeaderBytes,
-                    coseSign1.signature,
-                );
-                if (timestampValid) {
+                sigTst2Timestamp =
+                    (await this.validateTimestamp(timestamp, coseSign1.protectedHeaderBytes, coseSign1.signature)) ??
+                    undefined;
+                if (sigTst2Timestamp) {
                     this.result.addInformational(
                         ValidationStatusCode.IcaTimeStampValidated,
                         this.assertionLabel,
@@ -209,7 +216,7 @@ export class IdentityClaimsAggregationValidator {
             }
 
             // Step 9: Verify validity dates
-            this.validateCredentialValidityDates(credential);
+            this.validateCredentialValidityDates(credential, sigTst2Timestamp);
 
             // Step 10: Check revocation status
             if (credential.credentialStatus) {
@@ -612,7 +619,7 @@ export class IdentityClaimsAggregationValidator {
         timestamp: Uint8Array | ArrayBuffer,
         rawProtectedBucket: Uint8Array,
         signature: Uint8Array,
-    ): Promise<boolean> {
+    ): Promise<Date | null> {
         // Validate RFC 3161 timestamp in CAWG sigTst2.
         // Some producers embed a full TimeStampResp while others embed a bare TimeStampToken (CMS ContentInfo).
         try {
@@ -625,7 +632,7 @@ export class IdentityClaimsAggregationValidator {
             }
 
             if (!timestampBytes || timestampBytes.length === 0) {
-                return false;
+                return null;
             }
 
             let signedData: pkijs.SignedData | null = null;
@@ -637,7 +644,7 @@ export class IdentityClaimsAggregationValidator {
                     response.status.status !== pkijs.PKIStatus.granted &&
                     response.status.status !== pkijs.PKIStatus.grantedWithMods
                 ) {
-                    return false;
+                    return null;
                 }
 
                 if (response.timeStampToken?.content) {
@@ -648,24 +655,24 @@ export class IdentityClaimsAggregationValidator {
                 const ber = new Uint8Array(timestampBytes).buffer;
                 const parsed = asn1js.fromBER(ber);
                 if (parsed.offset === -1) {
-                    return false;
+                    return null;
                 }
 
                 const contentInfo = new pkijs.ContentInfo({ schema: parsed.result });
                 if (!contentInfo.content) {
-                    return false;
+                    return null;
                 }
 
                 signedData = new pkijs.SignedData({ schema: contentInfo.content });
             }
 
             if (!signedData) {
-                return false;
+                return null;
             }
 
             const rawTstInfo = signedData.encapContentInfo.eContent?.getValue();
             if (!rawTstInfo) {
-                return false;
+                return null;
             }
 
             const tstInfo = pkijs.TSTInfo.fromBER(rawTstInfo);
@@ -673,12 +680,12 @@ export class IdentityClaimsAggregationValidator {
             // Require a supported message-imprint algorithm and non-empty digest.
             const hashAlgorithm = Crypto.getHashAlgorithmByOID(tstInfo.messageImprint.hashAlgorithm.algorithmId);
             if (!hashAlgorithm) {
-                return false;
+                return null;
             }
 
             const hashedMessage = new Uint8Array(tstInfo.messageImprint.hashedMessage.getValue());
             if (hashedMessage.length === 0) {
-                return false;
+                return null;
             }
 
             // sigTst2 (CAWG/C2PA v2) timestamps the CBOR-wrapped signature bytes, not the raw signature bytes.
@@ -686,11 +693,11 @@ export class IdentityClaimsAggregationValidator {
             const toBeSigned = new SigStructure('CounterSignature', rawProtectedBucket, signaturePayload).encode();
             const actualHash = await Crypto.digest(toBeSigned, hashAlgorithm);
             if (!BinaryHelper.bufEqual(actualHash, hashedMessage)) {
-                return false;
+                return null;
             }
 
             if (!(await Signature.verifySignedDataSignature(signedData))) {
-                return false;
+                return null;
             }
 
             // Validate TSA certificates
@@ -699,18 +706,20 @@ export class IdentityClaimsAggregationValidator {
                 const x509Cert = new X509Certificate(cert.toSchema().toBER());
                 const certValidation = Signature.validateCertificate(x509Cert, tstInfo.genTime, false);
                 if (certValidation !== ValidationStatusCode.SigningCredentialTrusted) {
-                    return false;
+                    return null;
                 }
             }
 
-            return true;
+            return tstInfo.genTime;
         } catch {
-            return false;
+            return null;
         }
     }
 
-    validateCredentialValidityDates(credential: IdentityClaimsAggregationCredential): void {
-        const now = this.validationOptions?.validationTime ?? new Date();
+    validateCredentialValidityDates(credential: IdentityClaimsAggregationCredential, sigTst2Timestamp?: Date): void {
+        const referenceTimes = [this.validationOptions?.validationTime ?? new Date()];
+        if (this.manifestTimestamp) referenceTimes.push(this.manifestTimestamp);
+        if (sigTst2Timestamp) referenceTimes.push(sigTst2Timestamp);
 
         // Check validFrom / issuanceDate
         const validFrom = credential.validFrom ?? credential.issuanceDate;
@@ -724,7 +733,7 @@ export class IdentityClaimsAggregationValidator {
         }
 
         const validFromDate = new Date(validFrom);
-        if (validFromDate > now) {
+        if (referenceTimes.some(referenceTime => validFromDate > referenceTime)) {
             this.result.addError(
                 ValidationStatusCode.IcaValidFromInvalid,
                 this.assertionLabel,
@@ -736,7 +745,7 @@ export class IdentityClaimsAggregationValidator {
         const validUntil = credential.validUntil ?? credential.expirationDate;
         if (validUntil) {
             const validUntilDate = new Date(validUntil);
-            if (validUntilDate < now) {
+            if (referenceTimes.some(referenceTime => validUntilDate < referenceTime)) {
                 this.result.addError(
                     ValidationStatusCode.IcaValidUntilInvalid,
                     this.assertionLabel,

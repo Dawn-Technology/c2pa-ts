@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import { afterAll, describe, it } from 'bun:test';
 import { JPEG } from '../src/asset';
 import { NamedActorRole, SignatureType, VerifiedIdentity, VerifiedIdentityType } from '../src/cawg';
+import { IdentityClaimsAggregationValidator } from '../src/cawg/identity-claims-aggregation-validator';
 import { Crypto } from '../src/crypto';
 import { CBORBox, SuperBox } from '../src/jumbf';
 import {
@@ -161,6 +162,14 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
                 // Check overall validity
                 assert.ok(validationResult.isValid, 'Validation result invalid');
 
+                assert.ok(activeManifest.signature?.signatureData.timestamp instanceof Date);
+                assert.ok(
+                    validationResult.statusEntries.some(
+                        entry => entry.code === ValidationStatusCode.TimeStampValidated && entry.success,
+                    ),
+                    'Manifest timestamp was not validated',
+                );
+
                 // Verify ICA (identity claims aggregation) assertion is present in the validation
                 const identityHashCheck = validationResult.statusEntries.find(
                     e =>
@@ -199,6 +208,28 @@ describe('IdentityAssertion.create signature type', function () {
             /only supports identity claims aggregation signatures/,
         );
         assert.equal(manifest.assertions?.assertions.length, 0);
+    });
+});
+
+describe('ICA validity timestamp failures', function () {
+    it('rejects a credential that is valid at validationTime but expired at the manifest timestamp', function () {
+        const validator = new IdentityClaimsAggregationValidator(
+            { signature: { signatureData: { timestamp: new Date('2025-01-01T00:00:00Z') } } } as never,
+            {
+                signature: new Uint8Array(),
+                signerPayload: {} as never,
+            } as never,
+            'test-identity',
+        );
+
+        validator.validateCredentialValidityDates({
+            validFrom: '2023-01-01T00:00:00Z',
+            validUntil: '2024-06-01T00:00:00Z',
+        } as never);
+
+        assert.ok(
+            validator.result.statusEntries.some(entry => entry.code === ValidationStatusCode.IcaValidUntilInvalid),
+        );
     });
 });
 

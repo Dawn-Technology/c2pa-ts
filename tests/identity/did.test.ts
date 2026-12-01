@@ -350,8 +350,8 @@ describe('DID validation', () => {
 
             try {
                 const icaValidator = new IdentityClaimsAggregationValidator(
-                    coseSign1,
-                    signerPayload,
+                    {} as never,
+                    { signature: coseSign1, signerPayload: signerPayload } as never,
                     AssertionLabels.identity,
                     { trustedIcaIssuers: [fixture.issuerDid] },
                 );
@@ -392,8 +392,8 @@ describe('DID validation', () => {
 
             try {
                 const icaValidator = new IdentityClaimsAggregationValidator(
-                    tamperedCoseSign1,
-                    signerPayload,
+                    {} as never,
+                    { signature: tamperedCoseSign1, signerPayload } as never,
                     AssertionLabels.identity,
                 );
                 const result = await icaValidator.validateIcaCredential();
