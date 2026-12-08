@@ -157,7 +157,7 @@ describe('Factory tests', () => {
 
         it('Creating a manifest with a timestamp', async () => {
             const file: File = ExampleFactory.getTestFile();
-            const { signer, timestampProvider } = await loadTestCertificate(TEST_CERTIFICATES[0]);
+            const { signer, timestampProvider, validationOptions } = await loadTestCertificate(TEST_CERTIFICATES[0]);
             assert(signer instanceof LocalSigner);
 
             const { manifestStore, manifest, asset } = await ManifestFactory.build(file, signer);
@@ -170,7 +170,10 @@ describe('Factory tests', () => {
                 customProvider(timestampProvider),
             );
 
-            const { manifestStore: signedStore, validationResult } = await ValidationFactory.validate(fileWithManifest);
+            const { manifestStore: signedStore, validationResult } = await ValidationFactory.validate(
+                fileWithManifest,
+                validationOptions,
+            );
             assert(signedStore, 'Signed file should contain a manifest store');
             assert(
                 signedStore.getActiveManifest()?.signature?.signatureData.timestamp instanceof Date,

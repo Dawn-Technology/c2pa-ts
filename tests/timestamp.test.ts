@@ -206,7 +206,7 @@ describe('Timestamp Tests', () => {
 
             await signature.sign(localSigner, payload, new WebTimestampProvider('https://tsa.example/timestamp'));
 
-            const result = await signature.validate(payload);
+            const result = await signature.validate(payload, undefined, validationOptions);
             assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.TimeStampTrusted));
             assert.ok(signature.timestamp instanceof Date);
         });

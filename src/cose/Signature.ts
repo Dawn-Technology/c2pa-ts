@@ -15,48 +15,28 @@ import * as pkijs from 'pkijs';
 import { Crypto } from '../crypto';
 import * as JUMBF from '../jumbf';
 import { CBORBox } from '../jumbf';
-import { CawgValidationOptions, ValidationError, ValidationResult, ValidationStatusCode } from '../manifest';
+import {
+    CawgValidationOptions,
+    TrustListUtils,
+    ValidationError,
+    ValidationResult,
+    ValidationStatusCode,
+} from '../manifest';
 import { Timestamp, TimestampProvider } from '../rfc3161';
 import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
 import { Signer } from './Signer';
 import { SigStructure } from './SigStructure';
-import { TrustListUtils } from './TrustListUtils';
 import {
     AdditionalEKU,
     CoseSignature,
     ProtectedBucket,
     TimestampToken,
     TimestampVersion,
-    TrustList,
     TstContainer,
     UnprotectedBucket,
 } from './types';
 
-<<<<<<< HEAD
-=======
-/**
- * Options for signature validation.
- *
- * Trust anchors are resolved independently per option. An option that is not provided trusts nothing, so
- * providing only `trustAnchors` does not make any timestamp authority trusted, and vice versa.
- */
-export interface ValidationOptions {
-    /**
-     * Trust anchors (root certificates) to use for chain validation.
-     * Accepts PEM strings, DER bytes, or X509Certificate instances.
-     * When omitted, no signing certificate is trusted.
-     */
-    trustAnchors?: TrustList;
-
-    /**
-     * Dedicated trust anchors for timestamp authority chains.
-     * When omitted, no timestamp authority is trusted.
-     */
-    timestampTrustAnchors?: TrustList;
-}
-
->>>>>>> feature/chain-certificates
 export class Signature {
     public algorithm?: CoseAlgorithm;
     public certificate?: X509Certificate;
@@ -474,7 +454,7 @@ export class Signature {
             return ValidationStatusCode.TimeStampOutsideValidity;
         }
 
-        const signerCertificateValidation = this.validateTimestampSignerCertificate(signerX509Certificate, timestamp, false);
+        const signerCertificateValidation = this.validateTimestampSignerCertificate(signerX509Certificate, timestamp);
         if (signerCertificateValidation !== ValidationStatusCode.SigningCredentialTrusted) {
             return ValidationStatusCode.TimeStampUntrusted;
         }
@@ -516,7 +496,7 @@ export class Signature {
             return ValidationStatusCode.SigningCredentialInvalid;
         }
 
-        return this.validateCertificate(certificate, validityTimestamp, false);
+        return Signature.validateCertificate(certificate, validityTimestamp, false);
     }
 
     private getTimestampWithoutVerification(): Date | undefined {
@@ -676,12 +656,7 @@ export class Signature {
         }
 
         // Check timestamp
-<<<<<<< HEAD
-        // console.log('validityTimestamp', validityTimestamp, 'notBefore', certificate.notBefore, 'notAfter', certificate.notAfter);
-        if (certificate.notBefore >= validityTimestamp || certificate.notAfter <= validityTimestamp)
-=======
         if (certificate.notBefore > validityTimestamp || certificate.notAfter < validityTimestamp)
->>>>>>> feature/chain-certificates
             return ValidationStatusCode.SigningCredentialExpired;
 
         return ValidationStatusCode.SigningCredentialTrusted;
@@ -886,18 +861,12 @@ export class Signature {
                 Signature.keyIdsMatch(current, intermediate),
             );
 
-<<<<<<< HEAD
-            if (!issuer) {
-                // await this.printPublicKey(current);
-                return ValidationStatusCode.SigningCredentialUntrusted;
-=======
             let issuer: X509Certificate | undefined;
             for (const candidate of candidateIntermediates) {
                 if (await this.validateChainCertificate(current, candidate, timestamp, seen.size)) {
                     issuer = candidate;
                     break;
                 }
->>>>>>> feature/chain-certificates
             }
 
             if (!issuer) {

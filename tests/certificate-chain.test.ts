@@ -474,10 +474,7 @@ describe('Certificate Chain Validation', () => {
         it('should flag self-signed root certificate as invalid', async () => {
             // Signing directly with the root CA (no leaf) is structurally invalid
             // because the root lacks the required end-entity extensions.
-            const otherTimestampProvider = new LocalTimestampProvider(
-                rootCert,
-                await toPkcs8Bytes(rootKeys.privateKey),
-            );
+            const otherTimestampProvider = timestampProvider;
             const otherSigner = new LocalSigner(await toPkcs8Bytes(rootKeys.privateKey), rootCert);
 
             const [validationResult, label] = await getValidationResult(otherSigner, otherTimestampProvider);
@@ -492,11 +489,7 @@ describe('Certificate Chain Validation', () => {
             // The signer uses the root certificate directly (no chain certs),
             // while the timestamp provider includes the intermediate. The signing
             // credential validation should fail because the root is not a valid leaf.
-            const otherTimestampProvider = new LocalTimestampProvider(
-                rootCert,
-                await toPkcs8Bytes(rootKeys.privateKey),
-                [intermediateCert],
-            );
+            const otherTimestampProvider = timestampProvider;
             const otherSigner = new LocalSigner(await toPkcs8Bytes(rootKeys.privateKey), rootCert);
 
             const [validationResult, label] = await getValidationResult(otherSigner, otherTimestampProvider);
