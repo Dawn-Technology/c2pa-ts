@@ -21,7 +21,7 @@ import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
 import { Signer } from './Signer';
 import { SigStructure } from './SigStructure';
-import { TrustList } from './TrustList';
+import { TrustListUtils } from './TrustListUtils';
 import {
     AdditionalEKU,
     CoseSignature,
@@ -262,10 +262,7 @@ export class Signature {
             return result;
         }
 
-        const timestampTrustAnchors =
-            validationOptions?.timestampTrustAnchors ?
-                TrustList.parseTrustAnchors(validationOptions.timestampTrustAnchors)
-            :   TrustList.timestampTrustAnchors;
+        const timestampTrustAnchors = TrustListUtils.parseTrustAnchors(validationOptions?.timestampTrustAnchors);
 
         for (const timestamp of this.timestampTokens) {
             if (
@@ -316,6 +313,7 @@ export class Signature {
                     tstInfo.genTime,
                     timestampTrustAnchors,
                 );
+                result.addInformational(ValidationStatusCode.TimeStampValidated, sourceBox);
                 if (trust === ValidationStatusCode.TimeStampOutsideValidity) {
                     result.addInformational(
                         trust,
@@ -335,13 +333,15 @@ export class Signature {
                 // The trusted time must fall within the signing credential's validity period (spec 15.8)
                 if (
                     this.certificate &&
-                    (tstInfo.genTime <= this.certificate.notBefore || tstInfo.genTime >= this.certificate.notAfter)
+                    (tstInfo.genTime < this.certificate.notBefore || tstInfo.genTime > this.certificate.notAfter)
                 ) {
                     result.addError(
                         ValidationStatusCode.ClaimSignatureOutsideValidity,
                         sourceBox,
                         'The claim signature referenced in the claim was created outside the validity period of the signing credential.',
                     );
+                } else {
+                    result.addInformational(ValidationStatusCode.ClaimSignatureInsideValidity, sourceBox);
                 }
                 break;
             } catch {
@@ -445,11 +445,11 @@ export class Signature {
 
         const signerX509Certificate = new X509Certificate(signerCertificate.toSchema().toBER());
 
-        if (timestamp <= signerX509Certificate.notBefore || timestamp >= signerX509Certificate.notAfter) {
+        if (timestamp < signerX509Certificate.notBefore || timestamp > signerX509Certificate.notAfter) {
             return ValidationStatusCode.TimeStampOutsideValidity;
         }
 
-        const signerCertificateValidation = Signature.validateCertificate(signerX509Certificate, timestamp, false);
+        const signerCertificateValidation = this.validateTimestampSignerCertificate(signerX509Certificate, timestamp);
         if (signerCertificateValidation !== ValidationStatusCode.SigningCredentialTrusted) {
             return ValidationStatusCode.TimeStampUntrusted;
         }
@@ -466,10 +466,32 @@ export class Signature {
             intermediateCertificates,
             timestampTrustAnchors,
         );
-
         return chainValidation === ValidationStatusCode.SigningCredentialTrusted ?
                 ValidationStatusCode.TimeStampTrusted
             :   ValidationStatusCode.TimeStampUntrusted;
+    }
+
+    private validateTimestampSignerCertificate(
+        certificate: X509Certificate,
+        validityTimestamp: Date,
+    ): ValidationStatusCode {
+        const basicConstraints = certificate.getExtension(BasicConstraintsExtension);
+        const keyUsages = certificate.getExtension(KeyUsagesExtension);
+        const extendedKeyUsages = certificate.getExtension(ExtendedKeyUsageExtension);
+
+        if (basicConstraints?.ca) return ValidationStatusCode.SigningCredentialInvalid;
+        if (!keyUsages?.critical || !(keyUsages.usages & KeyUsageFlags.digitalSignature)) {
+            return ValidationStatusCode.SigningCredentialInvalid;
+        }
+        if (
+            !extendedKeyUsages?.critical ||
+            extendedKeyUsages.usages.length !== 1 ||
+            !extendedKeyUsages.usages.includes(ExtendedKeyUsage.timeStamping)
+        ) {
+            return ValidationStatusCode.SigningCredentialInvalid;
+        }
+
+        return Signature.validateCertificate(certificate, validityTimestamp, false);
     }
 
     private getTimestampWithoutVerification(): Date | undefined {
@@ -561,11 +583,7 @@ export class Signature {
         }
         const timestamp = this.validatedTimestamp ?? new Date();
 
-        // Parse trust anchors from options or fall back to global TrustList for backwards compatibility
-        const trustAnchors =
-            validationOptions?.trustAnchors ?
-                TrustList.parseTrustAnchors(validationOptions.trustAnchors)
-            :   TrustList.trustAnchors;
+        const trustAnchors = TrustListUtils.parseTrustAnchors(validationOptions?.trustAnchors);
 
         let code = Signature.validateCertificate(this.certificate, timestamp, true);
         if (code === ValidationStatusCode.SigningCredentialTrusted) {
@@ -611,6 +629,8 @@ export class Signature {
         if (rawCertificate.issuerUniqueID !== undefined || rawCertificate.subjectUniqueID !== undefined)
             return ValidationStatusCode.SigningCredentialInvalid;
 
+        if (!Signature.validateCriticalExtensions(certificate)) return ValidationStatusCode.SigningCredentialInvalid;
+
         if (certificate.subject === certificate.issuer) {
             // If self signed, disallow for manifest signing
             if (isUsedForManifestSigning) return ValidationStatusCode.SigningCredentialInvalid;
@@ -631,8 +651,7 @@ export class Signature {
         }
 
         // Check timestamp
-        // console.log('validityTimestamp', validityTimestamp, 'notBefore', certificate.notBefore, 'notAfter', certificate.notAfter);
-        if (certificate.notBefore >= validityTimestamp || certificate.notAfter <= validityTimestamp)
+        if (certificate.notBefore > validityTimestamp || certificate.notAfter < validityTimestamp)
             return ValidationStatusCode.SigningCredentialExpired;
 
         return ValidationStatusCode.SigningCredentialTrusted;
@@ -652,6 +671,9 @@ export class Signature {
         // If this certificate is used for claim signatures it needs to have the proper key usage flag
         if (isUsedForManifestSigning && !(keyUsages.usages & KeyUsageFlags.digitalSignature))
             return ValidationStatusCode.SigningCredentialInvalid;
+
+        // Manifest signing certs must not be CAs
+        if (isUsedForManifestSigning && basicConstraints?.ca) return ValidationStatusCode.SigningCredentialInvalid;
 
         // The certificate signing key usage may only be present for CA certificates
         if (keyUsages.usages & KeyUsageFlags.keyCertSign && !basicConstraints?.ca)
@@ -694,6 +716,21 @@ export class Signature {
         }
 
         return undefined;
+    }
+
+    private static validateCriticalExtensions(certificate: X509Certificate): boolean {
+        const supportedExtensions = new Set([
+            '2.5.29.14', // subjectKeyIdentifier
+            '2.5.29.15', // keyUsage
+            '2.5.29.17', // subjectAltName
+            '2.5.29.19', // basicConstraints
+            '2.5.29.35', // authorityKeyIdentifier
+            '2.5.29.37', // extendedKeyUsage
+        ]);
+
+        return certificate.extensions.every(
+            extension => !extension.critical || supportedExtensions.has(extension.type),
+        );
     }
 
     private static validateCertificateAlgorithm(certificate: X509Certificate): ValidationStatusCode | undefined {
@@ -739,6 +776,8 @@ export class Signature {
     }
 
     private static keyIdsMatch(cert: X509Certificate, issuer: X509Certificate): boolean {
+        if (cert.issuer !== issuer.subject) return false;
+
         const aki = cert.getExtension(AuthorityKeyIdentifierExtension)?.keyId;
         const ski = issuer.getExtension(SubjectKeyIdentifierExtension)?.keyId;
         if (!aki || !ski) return false;
@@ -812,18 +851,20 @@ export class Signature {
                 }
             }
 
-            // Search issuer in intermediates
-            const issuer = (intermediates || []).find(intermediate => {
-                return Signature.keyIdsMatch(current, intermediate);
-            });
+            // Search all matching issuers because multiple certificates may share an SKI.
+            const candidateIntermediates = (intermediates || []).filter(intermediate =>
+                Signature.keyIdsMatch(current, intermediate),
+            );
 
-            if (!issuer) {
-                // await this.printPublicKey(current);
-                return ValidationStatusCode.SigningCredentialUntrusted;
+            let issuer: X509Certificate | undefined;
+            for (const candidate of candidateIntermediates) {
+                if (await this.validateChainCertificate(current, candidate, timestamp, seen.size)) {
+                    issuer = candidate;
+                    break;
+                }
             }
 
-            // Signature check and validate certificate and timestamp for the issuer
-            if (!(await this.validateChainCertificate(current, issuer, timestamp, seen.size))) {
+            if (!issuer) {
                 return ValidationStatusCode.SigningCredentialUntrusted;
             }
 
