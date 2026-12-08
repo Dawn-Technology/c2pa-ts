@@ -1,9 +1,7 @@
 import { Asset } from '../asset';
-import { IdentityClaimsAggregation, IdentitySigner } from '../cawg';
-import { Signer } from '../cose';
+import { IdentityClaimsAggregation, IdentitySigner, SignatureType } from '../cawg';
 import { DataHashAssertion, IdentityAssertion, Manifest } from '../manifest';
 import { TimestampProvider } from '../rfc3161';
-import { DataHashAssertionFactory } from './DataHashAssertionFactory';
 
 export class IdentityAssertionFactory {
     /**
@@ -13,17 +11,13 @@ export class IdentityAssertionFactory {
      *
      * @param manifest - Manifest being populated and signed
      * @param asset - Asset the manifest is bound to
-     * @param signer - Primary C2PA signer used for manifest signing
      * @param identitySigners - Single identity signer used to produce ICA credential
-     * @param timestampProvider - Optional RFC 3161 timestamp provider for manifest signatures
      * @returns Created hard-binding assertion and identity assertion
      */
     public static async add(
         manifest: Manifest,
         asset: Asset,
-        signer: Signer,
         identitySigners: IdentitySigner,
-        timestampProvider?: TimestampProvider,
     ): Promise<{ dataHashAssertion: DataHashAssertion; identityAssertion: IdentityAssertion }>;
 
     /**
@@ -33,15 +27,12 @@ export class IdentityAssertionFactory {
      *
      * @param manifest - Manifest being populated and signed
      * @param asset - Asset the manifest is bound to
-     * @param signer - Primary C2PA signer used for manifest signing
      * @param identitySigners - Identity signers used to produce ICA credentials
-     * @param timestampProvider - Optional RFC 3161 timestamp provider for manifest signatures
      * @returns Created hard-binding assertion and identity assertions
      */
     public static async add(
         manifest: Manifest,
         asset: Asset,
-        signer: Signer,
         identitySigners: IdentitySigner[],
         timestampProvider?: TimestampProvider,
     ): Promise<{ dataHashAssertion: DataHashAssertion; identityAssertion: IdentityAssertion[] }>;
@@ -58,25 +49,26 @@ export class IdentityAssertionFactory {
      *
      * @param manifest - Manifest being populated and signed
      * @param asset - Asset the manifest is bound to
-     * @param signer - Primary C2PA signer used for manifest signing
      * @param identitySigners - One or more identity signers
-     * @param timestampProvider - Optional RFC 3161 timestamp provider for manifest signatures
      * @returns Created hard-binding assertion and identity assertion(s)
      */
     public static async add(
         manifest: Manifest,
         asset: Asset,
-        signer: Signer,
         identitySigners: IdentitySigner | IdentitySigner[],
-        timestampProvider?: TimestampProvider,
     ): Promise<{ dataHashAssertion: DataHashAssertion; identityAssertion: IdentityAssertion | IdentityAssertion[] }> {
-        // Get or create a data hash assertion (hard binding)
-        const dataHashAssertion = DataHashAssertionFactory.ensure(manifest);
+        const signers: IdentitySigner[] = Array.isArray(identitySigners) ? identitySigners : [identitySigners];
+        if (signers.some(signer => signer.signatureType !== SignatureType.IdentityClaimsAggregation)) {
+            throw new Error('IdentityAssertion.create only supports identity claims aggregation signatures');
+        }
 
-        // Normalize input so downstream logic can iterate uniformly.
-        identitySigners = Array.isArray(identitySigners) ? identitySigners : [identitySigners];
+        // Create a data hash assertion (hard binding)
+        const dataHashAssertion = DataHashAssertion.create('SHA-256');
+        manifest.addAssertion(dataHashAssertion);
+
+        const isSingleSigner = !Array.isArray(identitySigners);
         const identityAssertions: IdentityAssertion[] = [];
-        for (const identitySigner of identitySigners) {
+        for (const [i, identitySigner] of signers.entries()) {
             // Create an ICA (identity claims aggregation) assertion with placeholder values
             const identityAssertion = new IdentityAssertion();
             // Set preliminary values with placeholder hash
@@ -98,6 +90,9 @@ export class IdentityAssertionFactory {
                 manifest,
             );
 
+            if (i > 0) {
+                identityAssertion.labelSuffix = i;
+            }
             manifest.addAssertion(identityAssertion);
             identityAssertions.push(identityAssertion);
         }
@@ -108,24 +103,23 @@ export class IdentityAssertionFactory {
         // Update the hard binding with the asset
         await dataHashAssertion.updateWithAsset(asset);
 
-        // First signing pass populates claim assertion hashes used by hard-binding validation.
-        await manifest.sign(signer, timestampProvider);
-
         if (!manifest.claim) {
-            throw new Error('Manifest claim is missing after signing');
+            throw new Error('Manifest claim is missing');
         }
         const hardBindingRef = manifest.claim.assertions.find(
             ref => ref.uri === `self#jumbf=c2pa.assertions/${dataHashAssertion.fullLabel}`,
         );
 
         if (!hardBindingRef) {
-            throw new Error('Hard binding reference is missing after signing');
+            throw new Error('Hard binding reference is missing');
         }
 
-        // Replace placeholder content with real hard-binding references and ICA signatures.
+        // Compute the hard binding hash directly; the claim signature is not needed for it.
+        await manifest.updateHashedReference(hardBindingRef);
+
         for (let i = 0; i < identityAssertions.length; i++) {
             const identityAssertion = identityAssertions[i];
-            const identitySigner = identitySigners[i];
+            const identitySigner = signers[i];
 
             // Update the ICA (identity claims aggregation) assertion with the correct hash
             identityAssertion.setSignerPayload(
@@ -156,7 +150,7 @@ export class IdentityAssertionFactory {
         // Return single or multiple identity assertions according to overload usage.
         return {
             dataHashAssertion,
-            identityAssertion: Array.isArray(identityAssertions) ? identityAssertions : identityAssertions[0],
+            identityAssertion: isSingleSigner ? identityAssertions[0] : identityAssertions,
         };
     }
 }

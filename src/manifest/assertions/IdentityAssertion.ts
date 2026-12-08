@@ -150,11 +150,20 @@ export class IdentityAssertion extends Assertion {
         this.signerPayload = {
             referenced_assertions: referencedAssertions,
             sig_type: sigType,
-            role: roles,
-            expected_partial_claim: options?.expectedPartialClaim,
-            expected_claim_generator: options?.expectedClaimGenerator,
-            expected_countersigners: options?.expectedCountersigners,
         };
+
+        if (roles?.length) {
+            this.signerPayload.role = roles;
+        }
+        if (options?.expectedPartialClaim) {
+            this.signerPayload.expected_partial_claim = options.expectedPartialClaim;
+        }
+        if (options?.expectedClaimGenerator) {
+            this.signerPayload.expected_claim_generator = options.expectedClaimGenerator;
+        }
+        if (options?.expectedCountersigners) {
+            this.signerPayload.expected_countersigners = options.expectedCountersigners;
+        }
     }
 
     /**
