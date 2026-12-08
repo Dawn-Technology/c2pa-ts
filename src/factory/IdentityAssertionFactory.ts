@@ -1,7 +1,6 @@
 import { Asset } from '../asset';
 import { IdentityClaimsAggregation, IdentitySigner, SignatureType } from '../cawg';
 import { DataHashAssertion, IdentityAssertion, Manifest } from '../manifest';
-import { TimestampProvider } from '../rfc3161';
 
 export class IdentityAssertionFactory {
     /**
@@ -34,7 +33,6 @@ export class IdentityAssertionFactory {
         manifest: Manifest,
         asset: Asset,
         identitySigners: IdentitySigner[],
-        timestampProvider?: TimestampProvider,
     ): Promise<{ dataHashAssertion: DataHashAssertion; identityAssertion: IdentityAssertion[] }>;
 
     /**

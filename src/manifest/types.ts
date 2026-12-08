@@ -1,3 +1,4 @@
+import { X509Certificate } from '@peculiar/x509';
 import { HashAlgorithm } from '../crypto';
 import * as JUMBF from '../jumbf';
 import { Claim } from './Claim';
@@ -164,6 +165,8 @@ export enum ValidationStatusCode {
     IdentityExpectedCountersignerMismatch = 'cawg.identity.expected_countersigner.mismatch',
     /** Expected identity assertion is missing from the manifest */
     IdentityExpectedCountersignerMissing = 'cawg.identity.expected_countersigner.missing',
+    /** Expected countersigner checks that are not implemented yet (partial claim hash and credentials) */
+    IdentityExpectedCountersignerUnsupported = 'cawg.identity.expected_countersigner.unsupported',
 
     /**
      * Identity Claims Aggregation (ICA) specific status codes
@@ -407,3 +410,6 @@ export enum CAWGTrainingAndDataMiningKey {
 export const C2PA_URN_PREFIX_V2 = 'urn:c2pa:';
 
 export const C2PA_URN_PREFIX_V1 = 'urn:uuid:';
+
+export type TrustListItem = string | Uint8Array | X509Certificate;
+export type TrustList = TrustListItem[];

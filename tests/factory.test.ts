@@ -124,7 +124,7 @@ describe('Factory tests', () => {
         const { manifestStore, manifest, asset } = await ManifestFactory.build(file, signer);
 
         // Add identity assertion
-        await IdentityAssertionFactory.add(manifest, asset, signer, identitySigner);
+        await IdentityAssertionFactory.add(manifest, asset, identitySigner);
 
         // Finish manifest
         const fileWithManifest: File = await ManifestFactory.finish(asset, manifestStore, manifest, signer, file.name);
@@ -192,7 +192,7 @@ describe('Factory tests', () => {
             const provider = customProvider(timestampProvider);
 
             const { manifestStore, manifest, asset } = await ManifestFactory.build(file, signer);
-            await IdentityAssertionFactory.add(manifest, asset, signer, identitySigner, provider);
+            await IdentityAssertionFactory.add(manifest, asset, identitySigner);
             const fileWithManifest: File = await ManifestFactory.finish(
                 asset,
                 manifestStore,

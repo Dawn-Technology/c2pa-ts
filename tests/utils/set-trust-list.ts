@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import { X509Certificate } from '@peculiar/x509';
-import { TrustListUtils } from '../../src/cose';
+import { TrustListUtils } from '../../src/manifest';
 
 // Test-only trust anchors: trust-list.pem holds the C2PA test root plus the signing roots of the signed sample
 // assets (Truepic, Amazon, TrustNXT); timestamp-trust-list.pem holds TSA root/intermediate CAs of C2PA members.

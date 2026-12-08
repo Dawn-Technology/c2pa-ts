@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import { X509Certificate } from '@peculiar/x509';
 import { CoseAlgorithmIdentifier, LocalSigner, Signer } from '../../src/cose';
-import { ValidationOptions, ValidationStatusCode } from '../../src/manifest';
+import { ValidationOptions, ValidationStatusCode, ValidationStatusEntry } from '../../src/manifest';
 import { LocalTimestampProvider } from '../../src/rfc3161';
 import { DEFAULT_TRUST_LIST_PATH, getTrustAnchors } from './set-trust-list';
 
@@ -103,239 +103,148 @@ export async function loadTestCertificate(certificateInfo: TestCertificate): Pro
     return { signer, timestampProvider, validationOptions: await loadTestValidationOptions(certificateInfo) };
 }
 
+// function signatureStatusEntry(
+//     manifestLabel: string | undefined,
+//     code: ValidationStatusCode,
+//     success = true,
+//     explanation?: string,
+// ): ValidationStatusEntry {
+//     return {
+//         code,
+//         explanation,
+//         url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
+//         success: ![
+//             ValidationStatusCode.SigningCredentialInvalid,
+//             ValidationStatusCode.SigningCredentialUntrusted,
+//             ValidationStatusCode.SigningCredentialExpired,
+//         ].some(c => c === code),
+//     };
+// }
+
+export function signatureStatusEntry(
+    manifestLabel: string | undefined,
+    code: ValidationStatusCode,
+): ValidationStatusEntry {
+    let success = true;
+    let explanation;
+    let url = '';
+
+    switch (code) {
+        case ValidationStatusCode.TimeStampOutsideValidity:
+            explanation =
+                "The signed time-stamp attribute in the signature was created outside the validity period of the TSA's certificate.";
+            break;
+        case ValidationStatusCode.ClaimSignatureOutsideValidity:
+            explanation =
+                'The claim signature referenced in the claim was created outside the validity period of the signing credential.';
+            break;
+    }
+    switch (code) {
+        case ValidationStatusCode.SigningCredentialInvalid:
+        case ValidationStatusCode.SigningCredentialUntrusted:
+        case ValidationStatusCode.SigningCredentialExpired:
+        case ValidationStatusCode.ClaimSignatureOutsideValidity:
+            success = false;
+    }
+    switch (code) {
+        case ValidationStatusCode.TimeStampValidated:
+        case ValidationStatusCode.TimeStampTrusted:
+        case ValidationStatusCode.TimeStampUntrusted:
+        case ValidationStatusCode.ClaimSignatureInsideValidity:
+        case ValidationStatusCode.SigningCredentialTrusted:
+        case ValidationStatusCode.SigningCredentialUntrusted:
+        case ValidationStatusCode.SigningCredentialExpired:
+        case ValidationStatusCode.ClaimSignatureValidated:
+        case ValidationStatusCode.SigningCredentialInvalid:
+        case ValidationStatusCode.TimeStampOutsideValidity:
+        case ValidationStatusCode.ClaimSignatureOutsideValidity:
+            url = `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`;
+            break;
+        case ValidationStatusCode.AssertionHashedURIMatch:
+            url = 'self#jumbf=c2pa.assertions/c2pa.hash.data';
+            break;
+        case ValidationStatusCode.AssertionDataHashMatch:
+            url = `self#jumbf=/c2pa/${manifestLabel}/c2pa.assertions/c2pa.hash.data`;
+            break;
+    }
+
+    return {
+        code,
+        explanation,
+        url,
+        success,
+    };
+}
+
+export function signatureStatusEntries(manifestLabel: string | undefined, code: ValidationStatusCode[]) {
+    return code.map(c => signatureStatusEntry(manifestLabel, c));
+}
+
 // Helper function to generate expected validation status entries for signing tests
 export function getExpectedValidationStatusEntries(manifestLabel: string | undefined) {
-    return [
-        {
-            code: ValidationStatusCode.TimeStampValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.TimeStampTrusted,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.ClaimSignatureInsideValidity,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.SigningCredentialTrusted,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.ClaimSignatureValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.AssertionHashedURIMatch,
-            explanation: undefined,
-            url: 'self#jumbf=c2pa.assertions/c2pa.hash.data',
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.AssertionDataHashMatch,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.assertions/c2pa.hash.data`,
-            success: true,
-        },
-    ];
+    return signatureStatusEntries(manifestLabel, [
+        ValidationStatusCode.TimeStampValidated,
+        ValidationStatusCode.TimeStampTrusted,
+        ValidationStatusCode.ClaimSignatureInsideValidity,
+        ValidationStatusCode.SigningCredentialTrusted,
+        ValidationStatusCode.ClaimSignatureValidated,
+        ValidationStatusCode.AssertionHashedURIMatch,
+        ValidationStatusCode.AssertionDataHashMatch,
+    ]);
 }
 
 export function getExpectedValidationStatusEntriesInvalid(manifestLabel: string | undefined) {
-    return [
-        {
-            code: ValidationStatusCode.TimeStampValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.TimeStampTrusted,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.ClaimSignatureInsideValidity,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.SigningCredentialInvalid,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: false,
-        },
-        {
-            code: ValidationStatusCode.ClaimSignatureValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.AssertionHashedURIMatch,
-            explanation: undefined,
-            url: 'self#jumbf=c2pa.assertions/c2pa.hash.data',
-            success: true,
-        },
-    ];
+    return signatureStatusEntries(manifestLabel, [
+        ValidationStatusCode.TimeStampValidated,
+        ValidationStatusCode.TimeStampTrusted,
+        ValidationStatusCode.ClaimSignatureInsideValidity,
+        ValidationStatusCode.SigningCredentialInvalid,
+        ValidationStatusCode.ClaimSignatureValidated,
+        ValidationStatusCode.AssertionHashedURIMatch,
+        ValidationStatusCode.AssertionDataHashMatch,
+    ]);
 }
 
 export function getExpectedValidationStatusEntriesUntrusted(manifestLabel: string | undefined) {
-    return [
-        {
-            code: ValidationStatusCode.TimeStampValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.TimeStampTrusted,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.ClaimSignatureInsideValidity,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.SigningCredentialUntrusted,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: false,
-        },
-        {
-            code: ValidationStatusCode.ClaimSignatureValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.AssertionHashedURIMatch,
-            explanation: undefined,
-            url: 'self#jumbf=c2pa.assertions/c2pa.hash.data',
-            success: true,
-        },
-    ];
+    return signatureStatusEntries(manifestLabel, [
+        ValidationStatusCode.TimeStampValidated,
+        ValidationStatusCode.TimeStampTrusted,
+        ValidationStatusCode.ClaimSignatureInsideValidity,
+        ValidationStatusCode.SigningCredentialUntrusted,
+        ValidationStatusCode.ClaimSignatureValidated,
+        ValidationStatusCode.AssertionHashedURIMatch,
+        ValidationStatusCode.AssertionDataHashMatch,
+    ]);
 }
 
 export function getExpectedValidationStatusEntriesUntrustedTimeStamp(manifestLabel: string | undefined) {
-    return [
-        {
-            code: ValidationStatusCode.TimeStampValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.TimeStampUntrusted,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.SigningCredentialTrusted,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.ClaimSignatureValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.AssertionHashedURIMatch,
-            explanation: undefined,
-            url: 'self#jumbf=c2pa.assertions/c2pa.hash.data',
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.AssertionDataHashMatch,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.assertions/c2pa.hash.data`,
-            success: true,
-        },
-    ];
+    return signatureStatusEntries(manifestLabel, [
+        ValidationStatusCode.TimeStampValidated,
+        ValidationStatusCode.TimeStampUntrusted,
+        ValidationStatusCode.SigningCredentialTrusted,
+        ValidationStatusCode.ClaimSignatureValidated,
+        ValidationStatusCode.AssertionHashedURIMatch,
+        ValidationStatusCode.AssertionDataHashMatch,
+    ]);
 }
 
 export function getExpectedValidationStatusEntriesWrongTimeStamp(manifestLabel: string | undefined) {
-    return [
-        {
-            code: ValidationStatusCode.TimeStampValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.TimeStampOutsideValidity,
-            explanation:
-                "The signed time-stamp attribute in the signature was created outside the validity period of the TSA's certificate.",
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.SigningCredentialExpired,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: false,
-        },
-        {
-            code: ValidationStatusCode.ClaimSignatureValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.AssertionHashedURIMatch,
-            explanation: undefined,
-            url: 'self#jumbf=c2pa.assertions/c2pa.hash.data',
-            success: true,
-        },
-    ];
+    return signatureStatusEntries(manifestLabel, [
+        ValidationStatusCode.TimeStampValidated,
+        ValidationStatusCode.TimeStampOutsideValidity,
+        ValidationStatusCode.SigningCredentialExpired,
+        ValidationStatusCode.ClaimSignatureValidated,
+        ValidationStatusCode.AssertionHashedURIMatch,
+        ValidationStatusCode.AssertionDataHashMatch,
+    ]);
 }
 
 export function getExpectedValidationStatusEntriesClaimSignatureOutsideValidity(manifestLabel: string | undefined) {
-    return [
-        {
-            code: ValidationStatusCode.TimeStampValidated,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.TimeStampTrusted,
-            explanation: undefined,
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: true,
-        },
-        {
-            code: ValidationStatusCode.ClaimSignatureOutsideValidity,
-            explanation:
-                'The claim signature referenced in the claim was created outside the validity period of the signing credential.',
-            url: `self#jumbf=/c2pa/${manifestLabel}/c2pa.signature`,
-            success: false,
-        },
-        {
-            code: ValidationStatusCode.AssertionHashedURIMatch,
-            explanation: undefined,
-            url: 'self#jumbf=c2pa.assertions/c2pa.hash.data',
-            success: true,
-        },
-    ];
+    return signatureStatusEntries(manifestLabel, [
+        ValidationStatusCode.TimeStampValidated,
+        ValidationStatusCode.TimeStampTrusted,
+        ValidationStatusCode.ClaimSignatureOutsideValidity,
+        ValidationStatusCode.AssertionHashedURIMatch,
+        ValidationStatusCode.AssertionDataHashMatch,
+    ]);
 }

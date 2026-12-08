@@ -1,4 +1,4 @@
-import { X509Certificate } from '@peculiar/x509';
+import { TrustList } from './types';
 
 /**
  * Options for signature validation.
@@ -13,10 +13,10 @@ export interface ValidationOptions {
      * Accepts PEM strings, DER bytes, or X509Certificate instances.
      * If not provided, defaults to TrustList.trustAnchors for backwards compatibility.
      */
-    trustAnchors?: (string | Uint8Array | X509Certificate)[];
+    trustAnchors?: TrustList;
 
     /** Dedicated trust anchors for timestamp authority chains */
-    timestampTrustAnchors?: (string | Uint8Array | X509Certificate)[];
+    timestampTrustAnchors?: TrustList;
 }
 
 /**
@@ -32,7 +32,7 @@ export interface CawgValidationOptions extends ValidationOptions {
  */
 export interface CawgTrustConfiguration {
     /** List of X.509 certificate trust anchors */
-    trustAnchors?: (string | Uint8Array | X509Certificate)[];
+    trustAnchors?: TrustList;
     /** List of trusted identity claims aggregator DIDs */
     trustedIcaIssuers?: string[];
     /** Current time for validation (defaults to now) */

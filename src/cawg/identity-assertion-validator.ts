@@ -6,15 +6,9 @@
  */
 
 import * as JUMBF from '../jumbf';
-import {
-    Assertion,
-    CawgTrustConfiguration,
-    Claim,
-    Manifest,
-    ValidationResult,
-    ValidationStatusCode,
-} from '../manifest';
+import { CawgTrustConfiguration, Claim, Manifest, ValidationResult, ValidationStatusCode } from '../manifest';
 import { IdentityAssertion } from '../manifest/assertions/IdentityAssertion';
+import { ManifestComponentType } from '../manifest/types';
 import { ExpectedCountersignerMap, HashedUriMap, HashMap, SignatureType, SignerPayloadMap } from './types';
 import {
     arrayEquals,
@@ -77,7 +71,7 @@ export class IdentityAssertionValidator {
      */
     async validateIdentityAssertion(): Promise<ValidationResult> {
         // Step 1: Verify hard binding assertion is included and correct
-        await this.validateHardBindingReference(this.assertion.signerPayload.referenced_assertions);
+        this.validateHardBindingReference(this.assertion.signerPayload.referenced_assertions);
 
         // Step 2: Validate required fields
         if (
@@ -155,18 +149,7 @@ export class IdentityAssertionValidator {
 
         // Step 9: Validate expected_countersigners if present
         if (payload.expected_countersigners) {
-            await this.validateExpectedCountersigners(payload.expected_countersigners);
-        }
-
-        // Step 10: Validate signature based on sig_type
-        // This is delegated to credential-type-specific validators
-        if (this.result.isValid) {
-            // If no failures so far, consider it well-formed at minimum
-            this.result.addInformational(
-                ValidationStatusCode.WellFormed,
-                this.sourceBox,
-                'Identity assertion is well-formed',
-            );
+            this.validateExpectedCountersigners(payload.expected_countersigners);
         }
 
         return this.result;
@@ -177,33 +160,26 @@ export class IdentityAssertionValidator {
      */
     async validateReferencedAssertions(references: HashedUriMap[]): Promise<void> {
         for (const ref of references) {
-            const claimAssertion = this.manifest.claim?.assertions?.find(assertion => assertion.uri === ref.url);
-
-            if (!claimAssertion) {
+            const referencedComponent = this.manifest.getComponentByURL(ref.url);
+            if (referencedComponent?.componentType !== ManifestComponentType.Assertion) {
                 this.result.addError(
                     ValidationStatusCode.IdentityAssertionMismatch,
                     this.sourceBox,
-                    `Referenced assertion not found in claim: ${ref.url}`,
+                    `Referenced assertion not found: ${ref.url}`,
                 );
                 continue;
             }
 
-            if (!hashMapsEqual({ hash: ref.hash, alg: '' }, { hash: claimAssertion.hash, alg: '' })) {
+            const bytes = referencedComponent.getBytes(this.manifest.claim);
+            const algorithm = ref.alg ?? 'sha256';
+            if (
+                !bytes ||
+                !hashMapsEqual({ hash: ref.hash, alg: '' }, { hash: await computeHash(bytes, algorithm), alg: '' })
+            ) {
                 this.result.addError(
                     ValidationStatusCode.IdentityAssertionMismatch,
                     this.sourceBox,
-                    `Referenced assertion hash does not match claim entry: ${ref.url}`,
-                );
-                continue;
-            }
-
-            const found = this.manifest.assertions?.getAssertionsByLabel(extractAssertionLabel(ref.url) ?? '');
-
-            if (!found || found.length === 0) {
-                this.result.addError(
-                    ValidationStatusCode.IdentityAssertionMismatch,
-                    this.sourceBox,
-                    `Referenced assertion object not found for claim entry: ${ref.url}`,
+                    `Referenced assertion hash does not match: ${ref.url}`,
                 );
             }
         }
@@ -212,7 +188,7 @@ export class IdentityAssertionValidator {
     /**
      * Validate hard binding assertion reference
      */
-    async validateHardBindingReference(references: HashedUriMap[]): Promise<void> {
+    validateHardBindingReference(references: HashedUriMap[]): void {
         // Find hard binding assertions in references
         const hardBindingRefs = references.filter(ref => {
             const label = extractAssertionLabel(ref.url);
@@ -243,7 +219,7 @@ export class IdentityAssertionValidator {
             );
             return;
         }
-        const correctRef = hardBindingRefs.find(ref => {
+        const correctRef = hardBindingRefs.some(ref => {
             const expectedHardBinding = expectedHardBindings.find(binding => binding.uri === ref.url);
             return (
                 expectedHardBinding &&
@@ -264,8 +240,6 @@ export class IdentityAssertionValidator {
                 'Hard binding reference does not match the active manifest binding',
             );
         }
-
-        return;
     }
 
     /**
@@ -274,17 +248,23 @@ export class IdentityAssertionValidator {
     async validateExpectedPartialClaim(payload: SignerPayloadMap): Promise<ValidationResult> {
         if (!payload.expected_partial_claim) return this.result;
 
+        // The hashes of expected countersigners must be zeroed before hashing, which is not implemented yet.
+        // Hashing without that step would report a false mismatch, so report unsupported instead.
+        if (payload.expected_countersigners) {
+            this.result.addInformational(
+                ValidationStatusCode.IdentityExpectedCountersignerUnsupported,
+                this.sourceBox,
+                'expected_partial_claim with expected_countersigners is not supported',
+            );
+            return this.result;
+        }
+
         try {
             // Clone claim and replace hashes with zeros as specified
             const modifiedClaim = structuredClone(this.manifest.claim)!;
 
             // Replace current identity assertion hash with zeros
             this.replaceAssertionHash(modifiedClaim, this.assertionLabel);
-
-            // Replace expected countersigners' hashes with zeros
-            if (payload.expected_countersigners) {
-                // TODO Implementation depends on matching credentials
-            }
 
             // Serialize and hash
             const serialized = serializeClaimData(modifiedClaim);
@@ -347,7 +327,7 @@ export class IdentityAssertionValidator {
     /**
      * Validate expected_countersigners field
      */
-    async validateExpectedCountersigners(expectedCountersigners: ExpectedCountersignerMap[]): Promise<void> {
+    validateExpectedCountersigners(expectedCountersigners: ExpectedCountersignerMap[]): void {
         // Find all other identity assertions in the manifest
         let otherIdentityAssertions = this.manifest?.assertions?.getIdentityAssertions() ?? [];
         otherIdentityAssertions = otherIdentityAssertions.filter(a => a !== this.assertion); // Exclude the current assertion being validated
@@ -371,21 +351,13 @@ export class IdentityAssertionValidator {
                 continue;
             }
 
-            // If expected_credentials is present, validate it
+            // expected_credentials cannot be checked yet, so report it as unsupported rather than matched
             if (matchingEntry.expected_credentials) {
-                // TODO
-                const credentialMatch = await this.validateCountersignerCredentials(
-                    otherAssertion,
-                    matchingEntry.expected_credentials,
+                this.result.addInformational(
+                    ValidationStatusCode.IdentityExpectedCountersignerUnsupported,
+                    this.sourceBox,
+                    'expected_credentials of countersigner is not supported',
                 );
-
-                if (!credentialMatch) {
-                    this.result.addError(
-                        ValidationStatusCode.IdentityExpectedCountersignerMismatch,
-                        this.sourceBox,
-                        'Countersigner credentials do not match expected value',
-                    );
-                }
             }
         }
 
@@ -397,7 +369,7 @@ export class IdentityAssertionValidator {
                 'Expected identity assertion is missing from manifest',
             );
         }
-        return; // Mocked for now until implementation is complete
+        // TODO Mocked for now until implementation is complete
     }
 
     /**
@@ -412,14 +384,6 @@ export class IdentityAssertionValidator {
                 assertion.hash = new Uint8Array(assertion.hash.length);
             }
         }
-    }
-
-    /**
-     * Helper: Validate countersigner credentials
-     */
-    async validateCountersignerCredentials(assertion: Assertion, expectedCredentials: HashMap): Promise<boolean> {
-        // TODO Extract and hash credentials from assertion
-        return true;
     }
 
     /**

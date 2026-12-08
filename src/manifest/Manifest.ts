@@ -313,9 +313,6 @@ export class Manifest implements ManifestComponent {
         // Validate identity assertions
         result.merge(await this.validateIdentityAssertions(validationOptions));
 
-        // Only process asset data if everything has been validated so far
-        if (!result.isValid) return result;
-
         // Validate assertions against asset data (e.g. hash matches)
         for (const assertion of referencedAssertions) {
             result.merge(await assertion.validateAgainstAsset(asset));

@@ -3,12 +3,14 @@ import * as fs from 'node:fs/promises';
 import { afterAll, describe, it } from 'bun:test';
 import { JPEG } from '../src/asset';
 import { NamedActorRole, SignatureType, VerifiedIdentity, VerifiedIdentityType } from '../src/cawg';
+import { IdentityClaimsAggregationValidator } from '../src/cawg/identity-claims-aggregation-validator';
 import { Crypto } from '../src/crypto';
 import { IdentityAssertionFactory } from '../src/factory';
 import { CBORBox, SuperBox } from '../src/jumbf';
 import {
     Assertion,
     AssertionLabels,
+    CawgValidationOptions,
     DataHashAssertion,
     IdentityAssertion,
     Manifest,
@@ -66,7 +68,7 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
                 if (!manifest) assert.fail('Manifest is not available');
 
                 const buf = await fs.readFile(targetFile).catch(() => undefined);
-                if (!buf) return;
+                assert.ok(buf, 'No buffer');
 
                 const asset = await JPEG.create(buf);
                 const jumbf = await asset.getManifestJUMBF();
@@ -114,7 +116,7 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
 
                 // Load the file into a buffer
                 const buf = await fs.readFile(targetFile).catch(() => undefined);
-                if (!buf) return;
+                assert.ok(buf, 'No buffer');
 
                 // Ensure it's a JPEG
                 assert.ok(await JPEG.canRead(buf));
@@ -148,11 +150,26 @@ describe('ICA (identity claims aggregation) Signing Tests', function () {
                 assert.deepEqual(identityAssertion.signerPayload.role, [NamedActorRole.Creator]);
                 assert.equal(identityAssertion.signerPayload.referenced_assertions.length, 1);
 
-                const { validationOptions } = await loadTestCertificate(certificate);
+                const { validationOptions } = (await loadTestCertificate(certificate)) as {
+                    validationOptions: CawgValidationOptions;
+                };
+                validationOptions.cawg = {
+                    trustedIcaIssuers: [
+                        'did:jwk:eyJjcnYiOiJQLTI1NiIsImt0eSI6IkVDIiwieCI6InQ3cE0zWHRYcGU5MXJ6V2JIUmY3LVpDcGY5NjdBTXhoX0FEN0dhVERLSGsiLCJ5IjoiUkJjWVJpS2s3ZnZrOTJ6bVBTUWJoYUpiVEhKcENaX0FqbktpS1ItenYtdyJ9',
+                    ],
+                };
                 const validationResult = await manifestStore.validate(asset, validationOptions);
 
                 // Check overall validity
                 assert.ok(validationResult.isValid, 'Validation result invalid');
+
+                assert.ok(activeManifest.signature?.signatureData.timestamp instanceof Date);
+                assert.ok(
+                    validationResult.statusEntries.some(
+                        entry => entry.code === ValidationStatusCode.TimeStampValidated && entry.success,
+                    ),
+                    'Manifest timestamp was not validated',
+                );
 
                 // Verify ICA (identity claims aggregation) assertion is present in the validation
                 const identityHashCheck = validationResult.statusEntries.find(
@@ -192,6 +209,28 @@ describe('IdentityAssertionFactory.add signature type', function () {
             /only supports identity claims aggregation signatures/,
         );
         assert.equal(manifest.assertions?.assertions.length, 0);
+    });
+});
+
+describe('ICA validity timestamp failures', function () {
+    it('rejects a credential that is valid at validationTime but expired at the manifest timestamp', function () {
+        const validator = new IdentityClaimsAggregationValidator(
+            { signature: { signatureData: { timestamp: new Date('2025-01-01T00:00:00Z') } } } as never,
+            {
+                signature: new Uint8Array(),
+                signerPayload: {} as never,
+            } as never,
+            'test-identity',
+        );
+
+        validator.validateCredentialValidityDates({
+            validFrom: '2023-01-01T00:00:00Z',
+            validUntil: '2024-06-01T00:00:00Z',
+        } as never);
+
+        assert.ok(
+            validator.result.statusEntries.some(entry => entry.code === ValidationStatusCode.IcaValidUntilInvalid),
+        );
     });
 });
 
@@ -554,12 +593,9 @@ describe('Identity Assertion expected_claim_generator Validation', function () {
         await fs.writeFile(targetFileCorrect, await asset.getDataRange());
     });
 
-    // Skipped until #604 emits IdentityExpectedClaimGeneratorMismatch; until then this passes vacuously.
-    it.skip('validates correct expected_claim_generator does not emit mismatch', async function () {
-        if (!certHash) return;
-
+    it('validates correct expected_claim_generator does not emit mismatch', async function () {
         const buf = await fs.readFile(targetFileCorrect).catch(() => undefined);
-        if (!buf) return;
+        assert.ok(buf, 'No buffer found');
 
         const asset = await JPEG.create(buf);
         const jumbf = await asset.getManifestJUMBF();

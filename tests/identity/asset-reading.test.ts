@@ -11,7 +11,7 @@ import {
     ValidationStatusCode,
 } from '../../src/manifest';
 import { BinaryHelper } from '../../src/util';
-import { setTimestampTrustList, setTrustList } from '../utils/set-trust-list';
+import { getTimestampTrustAnchors, getTrustAnchors } from '../utils/set-trust-list';
 
 const baseDir = 'tests/fixtures/identity/image';
 
@@ -233,9 +233,18 @@ const testIdentityFiles: Record<string, TestIdentityExpectations> = {
     },
 };
 
+let validationOptions: CawgValidationOptions = {};
+
 beforeAll(async () => {
-    await setTrustList();
-    await setTimestampTrustList();
+    validationOptions = {
+        trustAnchors: await getTrustAnchors(),
+        timestampTrustAnchors: await getTimestampTrustAnchors(),
+        cawg: {
+            trustedIcaIssuers: [
+                'did:jwk:eyJhbGciOiJFZERTQSIsImt0eSI6Ik9LUCIsImNydiI6IkVkMjU1MTkiLCJ4IjoiTXA1LTBlODNuTmdRaGRoQlc4UnNoa2p5OTBzYTFBOUpJemtJdGNEcUN1SSJ9',
+            ],
+        },
+    };
 });
 
 describe('Functional Identity Asset Reading Tests', function () {
@@ -245,12 +254,12 @@ describe('Functional Identity Asset Reading Tests', function () {
             it(`loading test file`, async () => {
                 // load the file into a buffer
                 buf = await fs.readFile(`${baseDir}/${filename}`);
-                assert.ok(buf);
+                assert.ok(buf, 'No buffer');
             });
 
             let asset: Asset | undefined = undefined;
             it(`constructing the asset`, async function () {
-                if (!buf) return;
+                assert.ok(buf, 'No buffer');
 
                 // ensure it's a valid asset
                 assert.ok(await data.assetType.canRead(buf));
@@ -261,7 +270,7 @@ describe('Functional Identity Asset Reading Tests', function () {
 
             let jumbf: Uint8Array | undefined = undefined;
             it(`extract the manifest JUMBF`, async function () {
-                if (!asset) return;
+                assert.ok(asset, 'No asset');
 
                 // extract the C2PA manifest store in binary JUMBF format
                 jumbf = await asset.getManifestJUMBF();
@@ -275,7 +284,8 @@ describe('Functional Identity Asset Reading Tests', function () {
             if (data.jumbf) {
                 let validationResult: ValidationResult | undefined = undefined;
                 it(`validate manifest`, async function () {
-                    if (!jumbf || !asset) return;
+                    assert.ok(jumbf, 'No JUMBF');
+                    assert.ok(asset, 'No asset');
 
                     // deserialize the JUMBF box structure
                     const superBox = SuperBox.fromBuffer(jumbf);
@@ -315,8 +325,10 @@ describe('Functional Identity Asset Reading Tests', function () {
                         assert.fail('Failed to read manifest store from JUMBF');
                     }
 
+                    const options = Object.assign({ ...validationOptions }, data.options);
+
                     // Validate the asset with the manifest
-                    validationResult = await manifests.validate(asset, data.options);
+                    validationResult = await manifests.validate(asset, options);
 
                     const message =
                         data.valid ?

@@ -1,5 +1,5 @@
 import { AsnConvert } from '@peculiar/asn1-schema';
-import { Certificate as ASN1Certificate, Version as ASN1Version, Name, NameConstraints } from '@peculiar/asn1-x509';
+import { Certificate as ASN1Certificate, Version as ASN1Version } from '@peculiar/asn1-x509';
 import {
     AuthorityKeyIdentifierExtension,
     BasicConstraintsExtension,
@@ -28,10 +28,35 @@ import {
     ProtectedBucket,
     TimestampToken,
     TimestampVersion,
+    TrustList,
     TstContainer,
     UnprotectedBucket,
 } from './types';
 
+<<<<<<< HEAD
+=======
+/**
+ * Options for signature validation.
+ *
+ * Trust anchors are resolved independently per option. An option that is not provided trusts nothing, so
+ * providing only `trustAnchors` does not make any timestamp authority trusted, and vice versa.
+ */
+export interface ValidationOptions {
+    /**
+     * Trust anchors (root certificates) to use for chain validation.
+     * Accepts PEM strings, DER bytes, or X509Certificate instances.
+     * When omitted, no signing certificate is trusted.
+     */
+    trustAnchors?: TrustList;
+
+    /**
+     * Dedicated trust anchors for timestamp authority chains.
+     * When omitted, no timestamp authority is trusted.
+     */
+    timestampTrustAnchors?: TrustList;
+}
+
+>>>>>>> feature/chain-certificates
 export class Signature {
     public algorithm?: CoseAlgorithm;
     public certificate?: X509Certificate;
@@ -449,7 +474,7 @@ export class Signature {
             return ValidationStatusCode.TimeStampOutsideValidity;
         }
 
-        const signerCertificateValidation = this.validateTimestampSignerCertificate(signerX509Certificate, timestamp);
+        const signerCertificateValidation = this.validateTimestampSignerCertificate(signerX509Certificate, timestamp, false);
         if (signerCertificateValidation !== ValidationStatusCode.SigningCredentialTrusted) {
             return ValidationStatusCode.TimeStampUntrusted;
         }
@@ -491,7 +516,7 @@ export class Signature {
             return ValidationStatusCode.SigningCredentialInvalid;
         }
 
-        return Signature.validateCertificate(certificate, validityTimestamp, false);
+        return this.validateCertificate(certificate, validityTimestamp, false);
     }
 
     private getTimestampWithoutVerification(): Date | undefined {
@@ -651,7 +676,12 @@ export class Signature {
         }
 
         // Check timestamp
+<<<<<<< HEAD
+        // console.log('validityTimestamp', validityTimestamp, 'notBefore', certificate.notBefore, 'notAfter', certificate.notAfter);
+        if (certificate.notBefore >= validityTimestamp || certificate.notAfter <= validityTimestamp)
+=======
         if (certificate.notBefore > validityTimestamp || certificate.notAfter < validityTimestamp)
+>>>>>>> feature/chain-certificates
             return ValidationStatusCode.SigningCredentialExpired;
 
         return ValidationStatusCode.SigningCredentialTrusted;
@@ -810,28 +840,6 @@ export class Signature {
         }
     }
 
-    private static validateNameConstraints(issuer: X509Certificate, subject: X509Certificate): boolean {
-        const extension = issuer.extensions.find(extension => extension.type === '2.5.29.30');
-        if (!extension) return true;
-
-        let constraints: NameConstraints;
-        try {
-            constraints = AsnConvert.parse(extension.value, NameConstraints);
-        } catch {
-            return false;
-        }
-
-        const subjectName = new Uint8Array(AsnConvert.serialize(subject.subjectName));
-        const matches = (subtree: { base: { directoryName?: Name } }): boolean => {
-            if (!subtree.base.directoryName) return false;
-            return BinaryHelper.bufEqual(new Uint8Array(AsnConvert.serialize(subtree.base.directoryName)), subjectName);
-        };
-
-        if (constraints.excludedSubtrees?.some(matches)) return false;
-        if (constraints.permittedSubtrees && !constraints.permittedSubtrees.some(matches)) return false;
-        return true;
-    }
-
     /**
      * Validates a certificate chain from a leaf certificate to a trusted root.
      * Traverses the certificate chain by finding issuers in the intermediates list,
@@ -878,12 +886,18 @@ export class Signature {
                 Signature.keyIdsMatch(current, intermediate),
             );
 
+<<<<<<< HEAD
+            if (!issuer) {
+                // await this.printPublicKey(current);
+                return ValidationStatusCode.SigningCredentialUntrusted;
+=======
             let issuer: X509Certificate | undefined;
             for (const candidate of candidateIntermediates) {
                 if (await this.validateChainCertificate(current, candidate, timestamp, seen.size)) {
                     issuer = candidate;
                     break;
                 }
+>>>>>>> feature/chain-certificates
             }
 
             if (!issuer) {
@@ -918,10 +932,6 @@ export class Signature {
         intermediatesBelow: number,
     ): Promise<boolean> {
         if (!Signature.canIssueCertificates(issuer, intermediatesBelow)) {
-            return false;
-        }
-
-        if (!Signature.validateNameConstraints(issuer, current)) {
             return false;
         }
 

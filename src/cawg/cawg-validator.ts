@@ -105,8 +105,8 @@ export class CawgValidator {
      */
     async validateIdentityClaimsAggregation(): Promise<ValidationResult> {
         const icaValidator = new IdentityClaimsAggregationValidator(
-            this.assertion.signature,
-            this.assertion.signerPayload,
+            this.manifest,
+            this.assertion,
             this.assertionLabel,
             this.options,
         );

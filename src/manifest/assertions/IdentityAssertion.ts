@@ -1,4 +1,3 @@
-import 'core-js/full/reflect';
 import {
     CawgValidator,
     ExpectedCountersignerMap,

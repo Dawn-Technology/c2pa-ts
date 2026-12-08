@@ -30,7 +30,7 @@ const DID_JWK_CONTENT_TYPE = 'application/did+ld+json';
  * @internal
  */
 function decodeBase64Url(input: string): Uint8Array {
-    const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
+    const normalized = input.replaceAll('-', '+').replaceAll('_', '/');
     const padding = normalized.length % 4;
     const padded = padding === 0 ? normalized : `${normalized}${'='.repeat(4 - padding)}`;
 
