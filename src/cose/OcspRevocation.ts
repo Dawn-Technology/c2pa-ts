@@ -168,7 +168,8 @@ export class Ocsp {
             if (
                 basic.tbsResponseData.responseExtensions?.some(extension => extension.critical) ||
                 single.singleExtensions?.some(extension => extension.critical)
-            ) return undefined;
+            )
+                return undefined;
 
             return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
         } catch {
