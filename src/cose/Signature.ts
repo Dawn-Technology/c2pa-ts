@@ -426,7 +426,7 @@ export class Signature {
             namedCurveOID,
             signerHashAlgorithm,
         );
-        if (!algorithm) return false;
+        if (!algorithm || ('hash' in algorithm && algorithm.hash !== signerHashAlgorithm)) return false;
 
         return Crypto.verifySignature(
             new Uint8Array(payload),
