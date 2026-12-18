@@ -1,3 +1,7 @@
+import { id_mgf1, id_RSASSA_PSS, RsaSaPssParams } from '@peculiar/asn1-rsa';
+import { AsnConvert } from '@peculiar/asn1-schema';
+import { AlgorithmIdentifier as AsnAlgorithmIdentifier } from '@peculiar/asn1-x509';
+import * as asn1js from 'asn1js';
 import { describe, expect, it } from 'bun:test';
 import type { AlgorithmIdentifier } from 'pkijs';
 import {
@@ -11,6 +15,25 @@ import { resolveSignatureAlgorithm } from '../src/crypto/SignatureAlgorithm';
 
 const alg = (algorithmId: string) => ({ algorithmId }) as AlgorithmIdentifier;
 const OID_SHA256_WITH_RSA = '1.2.840.113549.1.1.11';
+const OID_SHA256 = '2.16.840.1.101.3.4.2.1';
+const OID_SHA384 = '2.16.840.1.101.3.4.2.2';
+
+/** RSASSA-PSS AlgorithmIdentifier with SHA-256 parameters, MGF1 over SHA-256, salt 32 and trailer 1, with overrides */
+function pssAlgorithm(overrides: Partial<RsaSaPssParams> = {}): AlgorithmIdentifier {
+    const hashAlgorithm = new AsnAlgorithmIdentifier({ algorithm: OID_SHA256 });
+    const params = new RsaSaPssParams({
+        hashAlgorithm,
+        maskGenAlgorithm: new AsnAlgorithmIdentifier({
+            algorithm: id_mgf1,
+            parameters: AsnConvert.serialize(hashAlgorithm),
+        }),
+        saltLength: 32,
+        trailerField: 1,
+        ...overrides,
+    });
+    const algorithmParams = asn1js.fromBER(AsnConvert.serialize(params)).result;
+    return { algorithmId: id_RSASSA_PSS, algorithmParams } as AlgorithmIdentifier;
+}
 
 describe('resolveSignatureAlgorithm', () => {
     it('rejects an ECDSA signature OID declared on an RSA key', () => {
@@ -38,6 +61,45 @@ describe('resolveSignatureAlgorithm', () => {
 
     it('rejects a generic rsaEncryption signature OID without a digest hash', () => {
         expect(resolveSignatureAlgorithm(alg(OID_RSAEncryption), OID_RSAEncryption, undefined)).toBeUndefined();
+    });
+
+    it('uses RSASSA-PSS parameters that match WebCrypto (MGF1 over the message hash, trailer 1)', () => {
+        const algorithm = resolveSignatureAlgorithm(pssAlgorithm(), OID_RSAEncryption, undefined);
+        expect(algorithm).toEqual({ name: 'RSA-PSS', hash: 'SHA-256', saltLength: 32 });
+    });
+
+    it('rejects RSASSA-PSS parameters whose MGF1 hash differs from the message hash', () => {
+        const mgf1OverSha384 = new AsnAlgorithmIdentifier({
+            algorithm: id_mgf1,
+            parameters: AsnConvert.serialize(new AsnAlgorithmIdentifier({ algorithm: OID_SHA384 })),
+        });
+        expect(
+            resolveSignatureAlgorithm(pssAlgorithm({ maskGenAlgorithm: mgf1OverSha384 }), OID_RSAEncryption, undefined),
+        ).toBeUndefined();
+    });
+
+    it('rejects RSASSA-PSS parameters with a mask generation function other than MGF1', () => {
+        const otherMgf = new AsnAlgorithmIdentifier({ algorithm: '1.2.3.4' });
+        expect(
+            resolveSignatureAlgorithm(pssAlgorithm({ maskGenAlgorithm: otherMgf }), OID_RSAEncryption, undefined),
+        ).toBeUndefined();
+    });
+
+    it('rejects RSASSA-PSS parameters without MGF1 parameters', () => {
+        const mgf1WithoutHash = new AsnAlgorithmIdentifier({ algorithm: id_mgf1 });
+        expect(
+            resolveSignatureAlgorithm(
+                pssAlgorithm({ maskGenAlgorithm: mgf1WithoutHash }),
+                OID_RSAEncryption,
+                undefined,
+            ),
+        ).toBeUndefined();
+    });
+
+    it('rejects RSASSA-PSS parameters with a trailer field other than 1', () => {
+        expect(
+            resolveSignatureAlgorithm(pssAlgorithm({ trailerField: 2 }), OID_RSAEncryption, undefined),
+        ).toBeUndefined();
     });
 
     it('uses the declared ECDSA signature OID on a matching EC key', () => {

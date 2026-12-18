@@ -3,7 +3,13 @@ import { readFileSync } from 'node:fs';
 import { createServer, IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { X509Certificate } from '@peculiar/x509';
+import {
+    BasicConstraintsExtension,
+    KeyUsageFlags,
+    KeyUsagesExtension,
+    X509Certificate,
+    X509CertificateGenerator,
+} from '@peculiar/x509';
 import * as asn1js from 'asn1js';
 import { describe, it } from 'bun:test';
 import * as pkijs from 'pkijs';
@@ -163,6 +169,14 @@ describe('OCSP robustness: stapled responses', () => {
         );
     });
 
+    it('accepts a stapled response when the time-stamp equals thisUpdate', async () => {
+        // Time-stamps and OCSP times often have second precision, so equality must not count as revoked
+        assert.equal(
+            await stapled(good, [goodResponse], new Date('2026-12-18T10:30:47Z')),
+            ValidationStatusCode.SigningCredentialNotRevoked,
+        );
+    });
+
     it('uses any stapled response that establishes the status', async () => {
         assert.equal(
             await stapled(good, [new Uint8Array([1]), readDer('leaf-revoked.der'), goodResponse]),
@@ -225,6 +239,118 @@ describe('OCSP robustness: delegated responder certificates', () => {
             await stapled(good, [readDer('delegated-extra-eku.der')]),
             ValidationStatusCode.SigningCredentialOCSPRevoked,
         );
+    });
+});
+
+describe('OCSP robustness: critical extensions', () => {
+    const UNSUPPORTED_OID = '1.3.6.1.5.5.7.48.1.99';
+    const extension = (critical: boolean) =>
+        new pkijs.Extension({ extnID: UNSUPPORTED_OID, critical, extnValue: new asn1js.Null().toBER() });
+
+    /** Creates an issuer and a leaf it signed, so a response from the issuer is authorised for the leaf */
+    async function createIssuerAndLeaf() {
+        const issuerKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+            'sign',
+            'verify',
+        ]);
+        const leafKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+            'sign',
+            'verify',
+        ]);
+        const now = Date.now();
+        const issuer = await X509CertificateGenerator.createSelfSigned({
+            serialNumber: '0d0e0f',
+            name: 'CN=Critical extension issuer',
+            notBefore: new Date(now - DAY_MS),
+            notAfter: new Date(now + 365 * DAY_MS),
+            signingAlgorithm: { name: 'ECDSA', hash: 'SHA-256' },
+            keys: issuerKeys,
+            extensions: [
+                new BasicConstraintsExtension(true, undefined, true),
+                new KeyUsagesExtension(KeyUsageFlags.keyCertSign | KeyUsageFlags.cRLSign, true),
+            ],
+        });
+        const leaf = await X509CertificateGenerator.create({
+            serialNumber: '0d0e10',
+            subject: 'CN=Critical extension leaf',
+            issuer: issuer.subject,
+            signingKey: issuerKeys.privateKey,
+            publicKey: leafKeys.publicKey,
+            signingAlgorithm: { name: 'ECDSA', hash: 'SHA-256' },
+            notBefore: new Date(now - DAY_MS),
+            notAfter: new Date(now + 365 * DAY_MS),
+        });
+        return { issuer, leaf, issuerKeys };
+    }
+
+    /** Builds a signed "good" response for the leaf with the given extensions */
+    async function signedResponse(extensions: {
+        response?: pkijs.Extension[];
+        single?: pkijs.Extension[];
+    }): Promise<{ issuer: X509Certificate; leaf: X509Certificate; response: Uint8Array }> {
+        const { issuer, leaf, issuerKeys } = await createIssuerAndLeaf();
+        const now = Date.now();
+        const pkiIssuer = pkijs.Certificate.fromBER(issuer.rawData);
+        const certID = new pkijs.CertID();
+        await certID.createForCertificate(pkijs.Certificate.fromBER(leaf.rawData), {
+            hashAlgorithm: 'SHA-1',
+            issuerCertificate: pkiIssuer,
+        });
+        const basic = new pkijs.BasicOCSPResponse({
+            tbsResponseData: new pkijs.ResponseData({
+                responderID: pkiIssuer.subject,
+                producedAt: new Date(now),
+                responses: [
+                    new pkijs.SingleResponse({
+                        certID,
+                        certStatus: new asn1js.Primitive({ idBlock: { tagClass: 3, tagNumber: 0 } }),
+                        thisUpdate: new Date(now - 3600 * 1000),
+                        nextUpdate: new Date(now + DAY_MS),
+                        singleExtensions: extensions.single,
+                    }),
+                ],
+                responseExtensions: extensions.response,
+            }),
+        });
+        await basic.sign(issuerKeys.privateKey, 'SHA-256');
+        const response = new pkijs.OCSPResponse({
+            responseStatus: new asn1js.Enumerated({ value: 0 }),
+            responseBytes: new pkijs.ResponseBytes({
+                responseType: '1.3.6.1.5.5.7.48.1.1',
+                response: new asn1js.OctetString({ valueHex: basic.toSchema().toBER() }),
+            }),
+        });
+        return { issuer, leaf, response: new Uint8Array(response.toSchema().toBER()) };
+    }
+
+    const evaluate = (leaf: X509Certificate, issuer: X509Certificate, response: Uint8Array) =>
+        evaluateRevocationStatus({
+            certificate: leaf,
+            issuer,
+            attestedTime: new Date(),
+            hasTimestamp: false,
+            options: {
+                ocsp: { checkOnline: true, responderUrl: 'http://ocsp.test/', transport: async () => response },
+            },
+            stapledResponses: [],
+        });
+
+    it('reports not revoked for a signed response with only non-critical unknown extensions', async () => {
+        const { issuer, leaf, response } = await signedResponse({
+            response: [extension(false)],
+            single: [extension(false)],
+        });
+        assert.equal(await evaluate(leaf, issuer, response), ValidationStatusCode.SigningCredentialNotRevoked);
+    });
+
+    it('rejects a signed response with an unsupported critical responseExtension', async () => {
+        const { issuer, leaf, response } = await signedResponse({ response: [extension(true)] });
+        assert.equal(await evaluate(leaf, issuer, response), ValidationStatusCode.SigningCredentialOCSPInaccessible);
+    });
+
+    it('rejects a signed response with an unsupported critical singleExtension', async () => {
+        const { issuer, leaf, response } = await signedResponse({ single: [extension(true)] });
+        assert.equal(await evaluate(leaf, issuer, response), ValidationStatusCode.SigningCredentialOCSPInaccessible);
     });
 });
 
@@ -299,6 +425,29 @@ describe('OCSP robustness: default HTTP transport', () => {
                 assert.equal(requestMethod, 'GET');
                 const encoded = requestUrl!.replace(/^\/ocsp\//, '');
                 assert.ok(encoded.length < 255, 'RFC 6960 A.1.1 limits GET requests to 255 characters');
+                assert.deepEqual(
+                    new Uint8Array(Buffer.from(decodeURIComponent(encoded), 'base64')),
+                    await createOcspRequest(good, ca),
+                );
+            },
+        );
+    });
+
+    it('keeps the encoded request in the path when the responder URL has a query string', async () => {
+        let requestUrl: string | undefined;
+        await withResponder(
+            request => {
+                requestUrl = request.url;
+                return { status: 200, body: goodResponse };
+            },
+            async url => {
+                assert.equal(
+                    await query(`${url}?v=1`, { method: 'GET' }),
+                    ValidationStatusCode.SigningCredentialNotRevoked,
+                );
+
+                const path = new URL(requestUrl!, 'http://127.0.0.1').pathname;
+                const encoded = path.replace(/^\/ocsp\//, '');
                 assert.deepEqual(
                     new Uint8Array(Buffer.from(decodeURIComponent(encoded), 'base64')),
                     await createOcspRequest(good, ca),

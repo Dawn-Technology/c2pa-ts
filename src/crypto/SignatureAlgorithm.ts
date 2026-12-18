@@ -1,5 +1,6 @@
-import { id_RSASSA_PSS, RsaSaPssParams } from '@peculiar/asn1-rsa';
+import { id_mgf1, id_RSASSA_PSS, RsaSaPssParams } from '@peculiar/asn1-rsa';
 import { AsnConvert } from '@peculiar/asn1-schema';
+import { AlgorithmIdentifier as AsnAlgorithmIdentifier } from '@peculiar/asn1-x509';
 import type * as asn1js from 'asn1js';
 import type { AlgorithmIdentifier } from 'pkijs';
 import { Crypto } from './Crypto';
@@ -41,7 +42,10 @@ export function resolveSignatureAlgorithm(
     return Crypto.getSigningAlgorithmByOID(keyOid, hash, namedCurveOID);
 }
 
-/** Maps RSASSA-PSS-params (RFC 4055 section 3.1) to a signing algorithm. Explicit parameters are required. */
+/**
+ * Maps RSASSA-PSS-params (RFC 4055 section 3.1) to a signing algorithm. Explicit parameters are required.
+ * WebCrypto always applies MGF1 with the message hash and a trailer field of 1, so any other declaration is rejected.
+ */
 function getPssAlgorithm(signatureAlgorithm: AlgorithmIdentifier): SigningAlgorithm | undefined {
     if (!signatureAlgorithm.algorithmParams) return undefined;
     const paramsBytes = (signatureAlgorithm.algorithmParams as asn1js.BaseBlock).toBER();
@@ -49,5 +53,9 @@ function getPssAlgorithm(signatureAlgorithm: AlgorithmIdentifier): SigningAlgori
     const hashName = CERT_ID_HASH_NAMES[params.hashAlgorithm.algorithm];
     // The C2PA certificate profile (14.5.1.1) only allows SHA-256, SHA-384 and SHA-512 for RSASSA-PSS
     if (!hashName || hashName === 'SHA-1') return undefined;
+    if (params.trailerField !== 1 || params.maskGenAlgorithm.algorithm !== id_mgf1) return undefined;
+    if (!params.maskGenAlgorithm.parameters) return undefined;
+    const maskHash = AsnConvert.parse(params.maskGenAlgorithm.parameters, AsnAlgorithmIdentifier).algorithm;
+    if (maskHash !== params.hashAlgorithm.algorithm) return undefined;
     return { name: 'RSA-PSS', hash: hashName as HashAlgorithm, saltLength: params.saltLength };
 }

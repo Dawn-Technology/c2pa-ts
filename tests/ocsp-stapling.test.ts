@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { X509Certificate } from '@peculiar/x509';
+import {
+    AuthorityKeyIdentifierExtension,
+    BasicConstraintsExtension,
+    GeneralNames,
+    KeyUsageFlags,
+    KeyUsagesExtension,
+    SubjectKeyIdentifierExtension,
+    X509Certificate,
+    X509CertificateGenerator,
+} from '@peculiar/x509';
 import { describe, it } from 'bun:test';
 import { CoseAlgorithmIdentifier, LocalSigner } from '../src/cose';
 import { Signature } from '../src/cose/Signature';
 import { SigStructure } from '../src/cose/SigStructure';
 import { CBORBox } from '../src/jumbf';
 import { ValidationStatusCode } from '../src/manifest';
+import { MalformedContentError } from '../src/util';
 import { loadTestCertificate } from './utils/testCertificates';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/ocsp/', import.meta.url));
@@ -104,5 +114,68 @@ describe('OCSP stapling: signing round trip', () => {
 
         const result = await roundTripped.validate(payload, undefined, { trustAnchors: [ca] });
         assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.SigningCredentialNotRevoked));
+    });
+});
+
+describe('OCSP stapling: malformed and unusual inputs', () => {
+    it('reports malformed content when ocspVals is not an array of byte strings', () => {
+        const protectedBytes = CBORBox.encoder.encode({ 1: CoseAlgorithmIdentifier.ES256 });
+        const mock = new Uint8Array([0]);
+        assert.throws(
+            () => Signature.readFromJUMBFData([protectedBytes, { rVals: { ocspVals: [1] } }, null, mock]),
+            MalformedContentError,
+        );
+        assert.throws(
+            () => Signature.readFromJUMBFData([protectedBytes, { rVals: { ocspVals: { length: 1 } } }, null, mock]),
+            MalformedContentError,
+        );
+    });
+
+    it('finds the issuer when the authority key identifier has no keyId', async () => {
+        const issuerKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+            'sign',
+            'verify',
+        ]);
+        const leafKeys = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, [
+            'sign',
+            'verify',
+        ]);
+        const now = Date.now();
+        const validity = { notBefore: new Date(now - 86_400_000), notAfter: new Date(now + 86_400_000) };
+        const issuer = await X509CertificateGenerator.createSelfSigned({
+            serialNumber: '0a0b0c',
+            name: 'CN=Name-identified issuer',
+            ...validity,
+            signingAlgorithm: { name: 'ECDSA', hash: 'SHA-256' },
+            keys: issuerKeys,
+            extensions: [
+                new BasicConstraintsExtension(true, undefined, true),
+                new KeyUsagesExtension(KeyUsageFlags.keyCertSign | KeyUsageFlags.cRLSign, true),
+                await SubjectKeyIdentifierExtension.create(issuerKeys.publicKey),
+            ],
+        });
+        const leaf = await X509CertificateGenerator.create({
+            serialNumber: '0a0b0d',
+            subject: 'CN=Name-identified leaf',
+            issuer: issuer.subject,
+            signingKey: issuerKeys.privateKey,
+            publicKey: leafKeys.publicKey,
+            signingAlgorithm: { name: 'ECDSA', hash: 'SHA-256' },
+            extensions: [
+                new AuthorityKeyIdentifierExtension({
+                    name: new GeneralNames([{ type: 'dn', value: issuer.subject }]),
+                    serialNumber: issuer.serialNumber,
+                }),
+            ],
+            ...validity,
+        });
+
+        const { signature } = await createSignature();
+        // findIssuer is private; calling it directly isolates the issuer lookup from the OCSP transport
+        const finder = signature as unknown as {
+            findIssuer(certificate: X509Certificate, candidates: X509Certificate[], at: Date): Promise<X509Certificate>;
+        };
+        const found = await finder.findIssuer(leaf, [issuer], new Date(now));
+        assert.deepEqual(new Uint8Array(found.rawData), new Uint8Array(issuer.rawData));
     });
 });

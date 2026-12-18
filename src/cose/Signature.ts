@@ -116,7 +116,11 @@ export class Signature {
         }
 
         signature.signature = rawContent[3];
-        signature.ocspResponses = unprotectedBucket.rVals?.ocspVals ?? [];
+        const ocspVals = unprotectedBucket.rVals?.ocspVals ?? [];
+        if (!Array.isArray(ocspVals) || !ocspVals.every(value => value instanceof Uint8Array)) {
+            throw new MalformedContentError('Malformed OCSP responses');
+        }
+        signature.ocspResponses = ocspVals;
 
         signature.timestampTokens.push(
             ...Signature.readTimestamps(protectedBucket.sigTst ?? unprotectedBucket.sigTst, TimestampVersion.V1),
@@ -226,9 +230,7 @@ export class Signature {
         if (ocspStapling && !timestampProvider) throw new Error('OCSP stapling requires a timestamp provider');
 
         if (ocspStapling) {
-            const issuer = this.chainCertificates.find(candidate =>
-                Signature.keyIdsMatch(this.certificate!, candidate),
-            );
+            const issuer = await this.findIssuer(this.certificate, this.chainCertificates, new Date());
             if (!issuer) throw new Error('Issuer of the signing certificate is missing');
             this.ocspResponses = [
                 await new Ocsp(this.certificate, issuer, ocspStapling).fetchStapledResponse(ocspStapling),
@@ -636,22 +638,12 @@ export class Signature {
     ): Promise<ValidationStatusCode | undefined> {
         if (!this.certificate) return undefined;
 
-        // AKI/SKI and subject names are not authenticated, so a candidate only qualifies as the issuer
-        // when it actually verifies the leaf signature as a CA. Otherwise an injected certificate could
-        // supply OCSP responses for the signing certificate.
         const attestedTime = this.validatedTimestamp ?? new Date();
-        const candidates = [...this.chainCertificates, ...trustAnchors];
-        const orderedCandidates = [
-            ...candidates.filter(candidate => Signature.keyIdsMatch(this.certificate!, candidate)),
-            ...candidates.filter(candidate => candidate.subject === this.certificate!.issuer),
-        ];
-        let issuer: X509Certificate | undefined;
-        for (const candidate of orderedCandidates) {
-            if (await this.validateChainCertificate(this.certificate, candidate, attestedTime, 0)) {
-                issuer = candidate;
-                break;
-            }
-        }
+        const issuer = await this.findIssuer(
+            this.certificate,
+            [...this.chainCertificates, ...trustAnchors],
+            attestedTime,
+        );
         if (!issuer) return undefined;
 
         return new Ocsp(this.certificate, issuer, validationOptions?.ocsp ?? {}).evaluateRevocationStatus({
@@ -659,6 +651,26 @@ export class Signature {
             hasTimestamp: this.validatedTimestamp !== undefined,
             stapledResponses: this.ocspResponses,
         });
+    }
+
+    /**
+     * Finds the issuer of a certificate among the candidates. AKI/SKI and subject names are not authenticated,
+     * so a candidate only qualifies when it actually verifies the certificate signature as a CA. Otherwise an injected
+     * certificate could supply OCSP responses for the signing certificate. Key identifier matches are tried first.
+     */
+    private async findIssuer(
+        certificate: X509Certificate,
+        candidates: X509Certificate[],
+        attestedTime: Date,
+    ): Promise<X509Certificate | undefined> {
+        const orderedCandidates = [
+            ...candidates.filter(candidate => Signature.keyIdsMatch(certificate, candidate)),
+            ...candidates.filter(candidate => candidate.subject === certificate.issuer),
+        ];
+        for (const candidate of orderedCandidates) {
+            if (await this.validateChainCertificate(certificate, candidate, attestedTime, 0)) return candidate;
+        }
+        return undefined;
     }
 
     private static isInformationalRevocationCode(code: ValidationStatusCode): boolean {

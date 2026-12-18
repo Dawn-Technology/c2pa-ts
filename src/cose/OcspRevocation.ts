@@ -116,7 +116,10 @@ export class Ocsp {
         const encoded = encodeURIComponent(BinaryHelper.bytesToBase64(request));
         if (encoded.length >= MAX_GET_REQUEST_LENGTH) return Ocsp.postOcspRequest(url, request, signal);
 
-        const response = await fetch(`${url.replace(/\/$/, '')}/${encoded}`, {
+        // Append to the path only, so a '?' or '#' in the responder URL cannot move the request out of the path
+        const target = new URL(url);
+        target.pathname = `${target.pathname.replace(/\/$/, '')}/${encoded}`;
+        const response = await fetch(target, {
             method: 'GET',
             headers: { accept: 'application/ocsp-response' },
             signal,
@@ -158,11 +161,18 @@ export class Ocsp {
 
             const single = await this.findSingleResponse(basic);
             if (!single) return undefined;
+            // This implementation processes no OCSP extensions, so a critical one requires rejecting the response (RFC 6960 4.2.1)
+            if (Ocsp.hasCriticalExtension(basic.tbsResponseData.responseExtensions)) return undefined;
+            if (Ocsp.hasCriticalExtension(single.singleExtensions)) return undefined;
 
             return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
         } catch {
             return undefined;
         }
+    }
+
+    private static hasCriticalExtension(extensions: pkijs.Extension[] | undefined): boolean {
+        return extensions?.some(extension => extension.critical) ?? false;
     }
 
     /** Decodes the response and its BasicOCSPResponse per RFC 6960 section 3 and 4.2.1, required by C2PA 15.9.1. */
@@ -340,7 +350,7 @@ export class Ocsp {
         // Without nextUpdate, online windows are open-ended (RFC 6960 4.2.2); stapled windows end at producedAt (C2PA 15.9.1)
         const upperBound = stapled ? (single.nextUpdate ?? producedAt) : single.nextUpdate;
         const insideInterval =
-            attestedTime > single.thisUpdate && (upperBound === undefined || attestedTime < upperBound);
+            attestedTime >= single.thisUpdate && (upperBound === undefined || attestedTime < upperBound);
 
         if (stapled) {
             const established =
