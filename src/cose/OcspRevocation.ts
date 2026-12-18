@@ -165,6 +165,11 @@ export class Ocsp {
             if (Ocsp.hasCriticalExtension(basic.tbsResponseData.responseExtensions)) return undefined;
             if (Ocsp.hasCriticalExtension(single.singleExtensions)) return undefined;
 
+            if (
+                basic.tbsResponseData.responseExtensions?.some(extension => extension.critical) ||
+                single.singleExtensions?.some(extension => extension.critical)
+            ) return undefined;
+
             return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
         } catch {
             return undefined;
