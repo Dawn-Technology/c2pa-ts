@@ -155,6 +155,22 @@ openssl ca -batch -config openssl.cnf -in ocsp-extra-eku.csr -extfile ocsp-extra
 openssl ocsp -index index.txt -CA ca.pem -rsigner ocsp-extra-eku.pem -rkey ocsp-extra-eku.key \
     -issuer ca.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout delegated-extra-eku.der
 
+# Delegated responder whose KeyUsage lacks digitalSignature (keyEncipherment only), which must be rejected
+cat > ocsp-nodigsig.ext <<'EOF'
+[ ocsp ]
+basicConstraints = CA:FALSE
+keyUsage = critical, keyEncipherment
+extendedKeyUsage = OCSPSigning
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+EOF
+openssl ecparam -name prime256v1 -genkey -noout -out ocsp-nodigsig.key
+openssl req -new -key ocsp-nodigsig.key -subj "/CN=C2PA OCSP No DigitalSignature Responder/O=c2pa-ts" -out ocsp-nodigsig.csr
+openssl ca -batch -config openssl.cnf -in ocsp-nodigsig.csr -extfile ocsp-nodigsig.ext -extensions ocsp \
+    -notext -out ocsp-nodigsig.pem
+openssl ocsp -index index.txt -CA ca.pem -rsigner ocsp-nodigsig.pem -rkey ocsp-nodigsig.key \
+    -issuer ca.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout delegated-no-digsig.der
+
 # Delegated responder that only becomes valid in 2099, so it is not yet valid at the production time of the response
 openssl ecparam -name prime256v1 -genkey -noout -out ocsp-future.key
 openssl req -new -key ocsp-future.key -subj "/CN=C2PA OCSP Future Responder/O=c2pa-ts" -out ocsp-future.csr
@@ -259,7 +275,7 @@ cp work/ca.pem work/leaf-good.pem work/leaf-revoked.pem work/leaf-removed.pem wo
 cp work/int.pem work/leaf-int-good.pem work/leaf-int-revoked.pem work/leaf-int-good.der work/leaf-int-revoked.der .
 cp work/leaf-good.der work/leaf-revoked.der work/leaf-removed.der work/leaf-unknown.der work/leaf-revoked-late.der work/rogue-signed.der .
 cp work/leaf-good-no-nextupdate.der work/delegated-good.der work/delegated-good-bykey.der work/delegated-expired.der work/delegated-ca.der .
-cp work/multi-revoked-good.der work/leaf-good-nonce.der work/delegated-extra-eku.der work/delegated-future.der .
+cp work/multi-revoked-good.der work/leaf-good-nonce.der work/delegated-extra-eku.der work/delegated-future.der work/delegated-no-digsig.der .
 # Test-only PKCS#8 keys, used by the stapling and ingredient tests
 openssl pkcs8 -topk8 -nocrypt -in work/leaf-good.key -out leaf-good.key
 openssl pkcs8 -topk8 -nocrypt -in work/leaf-revoked.key -out leaf-revoked.key

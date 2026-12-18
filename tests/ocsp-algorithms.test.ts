@@ -121,6 +121,30 @@ describe('OCSP algorithms: supported response signatures and CertID hashes', () 
     }
 });
 
+/** Relabels the Ed25519 signatureAlgorithm OID (1.3.101.112) of the response as Ed448 (1.3.101.113), keeping the DER length */
+function relabelEd25519AsEd448(der: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+    const copy = new Uint8Array(der);
+    const ed25519Oid = [0x06, 0x03, 0x2b, 0x65, 0x70];
+    // The signatureAlgorithm is directly followed by the 64 byte signature BIT STRING
+    const signatureBits = [0x03, 0x41, 0x00];
+    for (let i = 0; i < copy.length - 8; i++) {
+        if (ed25519Oid.every((b, j) => copy[i + j] === b) && signatureBits.every((b, j) => copy[i + 5 + j] === b)) {
+            copy[i + 4] = 0x71;
+            return copy;
+        }
+    }
+    throw new Error('No Ed25519 signatureAlgorithm found');
+}
+
+describe('OCSP algorithms: the response signature OID must match the signer key', () => {
+    it('rejects an Ed25519 signer whose response declares a different signature algorithm', async () => {
+        assert.equal(
+            await online('ed25519', 'good', relabelEd25519AsEd448(readDer('ed25519-good.der'))),
+            ValidationStatusCode.SigningCredentialOCSPInaccessible,
+        );
+    });
+});
+
 describe('OCSP algorithms: responders outside the C2PA certificate profile', () => {
     const REJECTED_CASES: [name: string, description: string][] = [
         ['ec-p256-sha1', 'an ecdsa-with-SHA1 response signature'],

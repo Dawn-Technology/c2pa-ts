@@ -1,17 +1,15 @@
-import { id_RSASSA_PSS, RsaSaPssParams } from '@peculiar/asn1-rsa';
-import { AsnConvert } from '@peculiar/asn1-schema';
 import {
     AuthorityInfoAccessExtension,
     BasicConstraintsExtension,
     ExtendedKeyUsage,
     ExtendedKeyUsageExtension,
+    KeyUsageFlags,
+    KeyUsagesExtension,
     X509Certificate,
 } from '@peculiar/x509';
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
-import { Crypto } from '../crypto';
-import { CERT_ID_HASH_NAMES, OID_OCSP_BASIC, SIGNATURE_HASH_ALGORITHMS } from '../crypto/OIDMap';
-import type { HashAlgorithm, SigningAlgorithm } from '../crypto/types';
+import { CERT_ID_HASH_NAMES, Crypto, OID_OCSP_BASIC, resolveSignatureAlgorithm } from '../crypto';
 import { DEFAULT_OCSP_TIMEOUT_MS, OcspOptions, ValidationStatusCode } from '../manifest';
 import { BinaryHelper, CertificateHelper } from '../util';
 import { REASON_REMOVE_FROM_CRL } from './types';
@@ -211,6 +209,9 @@ export class Ocsp {
         const eku = cert.getExtension(ExtendedKeyUsageExtension);
         if (eku?.usages.length !== 1 || eku.usages[0] !== ExtendedKeyUsage.ocspSigning) return false;
         if (cert.getExtension(BasicConstraintsExtension)?.ca) return false;
+        // The responder signs the response, so its KeyUsage must allow digitalSignature (RFC 6960 4.2.2.2)
+        const keyUsages = cert.getExtension(KeyUsagesExtension);
+        if (!keyUsages || !(keyUsages.usages & KeyUsageFlags.digitalSignature)) return false;
         if (producedAt < cert.notBefore || producedAt > cert.notAfter) return false;
         return cert.verify({ publicKey: issuer.publicKey, signatureOnly: true });
     }
@@ -246,15 +247,11 @@ export class Ocsp {
             const namedCurveOID: string | undefined =
                 params instanceof asn1js.ObjectIdentifier ? params.getValue() : undefined;
 
-            const sigOid = basic.signatureAlgorithm.algorithmId;
-            const algorithm =
-                sigOid === id_RSASSA_PSS ?
-                    Ocsp.getPssAlgorithm(basic.signatureAlgorithm)
-                :   Crypto.getSigningAlgorithmByOID(
-                        spki.algorithm.algorithmId,
-                        SIGNATURE_HASH_ALGORITHMS[sigOid],
-                        namedCurveOID,
-                    );
+            const algorithm = resolveSignatureAlgorithm(
+                basic.signatureAlgorithm,
+                spki.algorithm.algorithmId,
+                namedCurveOID,
+            );
             if (!algorithm) return false;
 
             const tbs = (basic.tbsResponseData.toSchema() as asn1js.BaseBlock).toBER();
@@ -268,17 +265,6 @@ export class Ocsp {
         } catch {
             return false;
         }
-    }
-
-    /** Maps RSASSA-PSS-params (RFC 4055 section 3.1) to a signing algorithm. Explicit parameters are required. */
-    private static getPssAlgorithm(signatureAlgorithm: pkijs.AlgorithmIdentifier): SigningAlgorithm | undefined {
-        if (!signatureAlgorithm.algorithmParams) return undefined;
-        const paramsBytes = (signatureAlgorithm.algorithmParams as asn1js.BaseBlock).toBER();
-        const params = AsnConvert.parse(new Uint8Array(paramsBytes), RsaSaPssParams);
-        const hashName = CERT_ID_HASH_NAMES[params.hashAlgorithm.algorithm];
-        // The C2PA certificate profile (14.5.1.1) only allows SHA-256, SHA-384 and SHA-512 for RSASSA-PSS
-        if (!hashName || hashName === 'SHA-1') return undefined;
-        return { name: 'RSA-PSS', hash: hashName as HashAlgorithm, saltLength: params.saltLength };
     }
 
     /** C2PA 14.5.1.1: RSA keys need a modulus of at least 2048 bits. */

@@ -31,7 +31,8 @@ const intermediate = readPem('int.pem');
 const good = readPem('leaf-good.pem');
 const revoked = readPem('leaf-revoked.pem');
 const goodResponse = readDer('leaf-good.der');
-const NOW = new Date();
+// Fixed inside the fixture window (thisUpdate is 2026-12-18T10:30:47Z) so the suite does not depend on the wall clock
+const NOW = new Date('2026-12-18T12:00:00Z');
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function online(certificate: X509Certificate, issuer: X509Certificate, response: Uint8Array) {

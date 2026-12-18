@@ -13,6 +13,7 @@ import {
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
 import { Crypto } from '../crypto';
+import { resolveSignatureAlgorithm } from '../crypto/SignatureAlgorithm';
 import * as JUMBF from '../jumbf';
 import { CBORBox } from '../jumbf';
 import { CawgValidationOptions, ValidationError, ValidationResult, ValidationStatusCode } from '../manifest';
@@ -416,18 +417,19 @@ export class Signature {
             ).getValue();
         }
 
-        const signingAlgorithm = Crypto.getSigningAlgorithmByOID(
+        const algorithm = resolveSignatureAlgorithm(
+            signerInfo.signatureAlgorithm,
             certificate.subjectPublicKeyInfo.algorithm.algorithmId,
-            signerHashAlgorithm,
             namedCurveOID,
+            signerHashAlgorithm,
         );
-        if (!signingAlgorithm) return false;
+        if (!algorithm) return false;
 
         return Crypto.verifySignature(
             new Uint8Array(payload),
             new Uint8Array(signerInfo.signature.getValue()),
             new Uint8Array(certificate.subjectPublicKeyInfo.toSchema().toBER()),
-            signingAlgorithm,
+            algorithm,
         );
     }
 
@@ -634,17 +636,26 @@ export class Signature {
     ): Promise<ValidationStatusCode | undefined> {
         if (!this.certificate) return undefined;
 
-        const issuer =
-            [...this.chainCertificates, ...trustAnchors].find(candidate =>
-                Signature.keyIdsMatch(this.certificate!, candidate),
-            ) ??
-            [...this.chainCertificates, ...trustAnchors].find(
-                candidate => candidate.subject === this.certificate!.issuer,
-            );
+        // AKI/SKI and subject names are not authenticated, so a candidate only qualifies as the issuer
+        // when it actually verifies the leaf signature as a CA. Otherwise an injected certificate could
+        // supply OCSP responses for the signing certificate.
+        const attestedTime = this.validatedTimestamp ?? new Date();
+        const candidates = [...this.chainCertificates, ...trustAnchors];
+        const orderedCandidates = [
+            ...candidates.filter(candidate => Signature.keyIdsMatch(this.certificate!, candidate)),
+            ...candidates.filter(candidate => candidate.subject === this.certificate!.issuer),
+        ];
+        let issuer: X509Certificate | undefined;
+        for (const candidate of orderedCandidates) {
+            if (await this.validateChainCertificate(this.certificate, candidate, attestedTime, 0)) {
+                issuer = candidate;
+                break;
+            }
+        }
         if (!issuer) return undefined;
 
         return new Ocsp(this.certificate, issuer, validationOptions?.ocsp ?? {}).evaluateRevocationStatus({
-            attestedTime: this.validatedTimestamp ?? new Date(),
+            attestedTime,
             hasTimestamp: this.validatedTimestamp !== undefined,
             stapledResponses: this.ocspResponses,
         });

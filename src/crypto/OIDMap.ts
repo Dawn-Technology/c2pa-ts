@@ -46,6 +46,18 @@ export const SIGNATURE_HASH_ALGORITHMS: Record<string, HashAlgorithm> = {
     [OID_ECDSAwithSHA512]: 'SHA-512',
 };
 
+/** Public key OID that each RSA and ECDSA signature algorithm OID is defined for */
+export const SIGNATURE_KEY_OIDS: Record<string, string> = {
+    [OID_SHA256withRSA]: OID_RSAEncryption,
+    [OID_SHA384withRSA]: OID_RSAEncryption,
+    [OID_SHA512withRSA]: OID_RSAEncryption,
+    [OID_RSAEncryption]: OID_RSAEncryption,
+    [OID_ECDSAwithSHA256]: OID_ECPublicKey,
+    [OID_ECDSAwithSHA384]: OID_ECPublicKey,
+    [OID_ECDSAwithSHA512]: OID_ECPublicKey,
+    [OID_ECPublicKey]: OID_ECPublicKey,
+};
+
 /** Maps a hash-algorithm OID to its `HashAlgorithm` string, or `undefined`. */
 export function hashAlgorithmFromOID(oid: string): HashAlgorithm | undefined {
     switch (oid) {

@@ -41,9 +41,11 @@ const responses = {
     delegatedGoodByKey: readDer('delegated-good-bykey.der'),
     delegatedExpired: readDer('delegated-expired.der'),
     delegatedCaFlag: readDer('delegated-ca.der'),
+    delegatedNoDigitalSignature: readDer('delegated-no-digsig.der'),
 };
 
-const NOW = new Date();
+// Fixed inside the fixture window (thisUpdate is 2026-12-18T10:30:47Z) so the suite does not depend on the wall clock
+const NOW = new Date('2026-12-18T12:00:00Z');
 const FAR_FUTURE = new Date('2100-01-01T00:00:00Z');
 
 /** Transport that answers with a fixed response and records the request */
@@ -140,6 +142,13 @@ describe('OCSP revocation: online responses', () => {
     it('reports inaccessible when the delegated responder certificate has the CA flag set', async () => {
         assert.equal(
             await online(good, responses.delegatedCaFlag),
+            ValidationStatusCode.SigningCredentialOCSPInaccessible,
+        );
+    });
+
+    it('reports inaccessible when the delegated responder KeyUsage lacks digitalSignature', async () => {
+        assert.equal(
+            await online(good, responses.delegatedNoDigitalSignature),
             ValidationStatusCode.SigningCredentialOCSPInaccessible,
         );
     });
