@@ -88,7 +88,6 @@ The core CAWG identity assertion validation flow is implemented and considered s
 ### Features
 
 - Validation of the Countersigner credentials
-- Multiple identity assertions
 - Certificate revocation (OCSP)
 
 ### Status Codes
