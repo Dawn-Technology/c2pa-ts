@@ -467,6 +467,7 @@ export class IngredientAssertion extends Assertion {
                     const ingredientLabel = /^self#jumbf=\/?c2pa\/([^/]+)$/.exec(this.activeManifest.uri)?.[1];
                     const ingredientManifest =
                         ingredientLabel ? manifest.parentStore.getManifestByLabel(ingredientLabel) : undefined;
+                    if (!ingredientManifest?.claim) throw new Error('Referenced manifest not found');
                     if (ingredientManifest?.claim) {
                         const claimBytes = ingredientManifest.claim.getBytes(ingredientManifest.claim);
                         if (claimBytes) {
