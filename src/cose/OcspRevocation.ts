@@ -153,14 +153,18 @@ export class Ocsp {
         input: OcspEvaluationInput,
         stapled: boolean,
     ): Promise<ValidationStatusCode | undefined> {
-        const basic = Ocsp.parseBasicResponse(der);
-        if (!basic) return undefined;
-        if (!(await this.verifyResponder(basic))) return undefined;
+        try {
+            const basic = Ocsp.parseBasicResponse(der);
+            if (!basic) return undefined;
+            if (!(await this.verifyResponder(basic))) return undefined;
 
-        const single = await this.findSingleResponse(basic);
-        if (!single) return undefined;
+            const single = await this.findSingleResponse(basic);
+            if (!single) return undefined;
 
-        return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
+            return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
+        } catch {
+            return undefined;
+        }
     }
 
     /** Decodes the response and its BasicOCSPResponse per RFC 6960 section 3 and 4.2.1, required by C2PA 15.9.1. */
