@@ -272,3 +272,22 @@ describe('OCSP revocation: revoked after signing (online, time-stamped)', () => 
         );
     });
 });
+
+// Pins current behavior where c2pa-rs differs (c2pa-rs: 24h window without nextUpdate, out-of-window good is inconclusive).
+describe('OCSP revocation: divergence from c2pa-rs (pinned)', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+
+    it('keeps a good status without nextUpdate valid indefinitely', async () => {
+        assert.equal(
+            await online(good, responses.noNextUpdate, FAR_FUTURE),
+            ValidationStatusCode.SigningCredentialNotRevoked,
+        );
+    });
+
+    it('reports a good status before thisUpdate as revoked', async () => {
+        assert.equal(
+            await online(good, responses.good, new Date(NOW.getTime() - DAY_MS)),
+            ValidationStatusCode.SigningCredentialOCSPRevoked,
+        );
+    });
+});

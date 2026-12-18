@@ -278,12 +278,12 @@ function decideStatus(
     const status = parseCertStatus(single.certStatus as asn1js.BaseBlock);
     const removedFromCrl = status.state === 'revoked' && status.reason === REASON_REMOVE_FROM_CRL;
     const { attestedTime } = input;
-    // RFC 6960: without nextUpdate, newer revocation information is always available, so the window is open-ended
+    // RFC 6960 4.2.2: without nextUpdate, newer revocation information is always available, so the window is open-ended; c2pa-rs caps it at producedAt+24h
     const insideInterval =
         attestedTime >= single.thisUpdate && (single.nextUpdate === undefined || attestedTime <= single.nextUpdate);
 
     if (stapled) {
-        // A stapled response is also accepted when the attested time precedes thisUpdate
+        // Accepted when the attested time precedes thisUpdate; c2pa-rs treats this case as inconclusive
         const established =
             (status.state === 'good' || removedFromCrl) && (attestedTime < single.thisUpdate || insideInterval);
         return established ?
@@ -292,6 +292,7 @@ function decideStatus(
     }
 
     if (status.state === 'unknown') return ValidationStatusCode.SigningCredentialOCSPUnknown;
+    // Online good outside the window is revoked here (see decideStatus doc); c2pa-rs treats it as inconclusive
     if (status.state === 'good' || removedFromCrl) {
         return insideInterval ?
                 ValidationStatusCode.SigningCredentialNotRevoked
