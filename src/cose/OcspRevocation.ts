@@ -115,7 +115,7 @@ export class Ocsp {
         request: Uint8Array,
         signal: AbortSignal,
     ): Promise<Uint8Array> {
-        const encoded = encodeURIComponent(Buffer.from(request).toString('base64'));
+        const encoded = encodeURIComponent(BinaryHelper.bytesToBase64(request));
         if (encoded.length >= MAX_GET_REQUEST_LENGTH) return Ocsp.postOcspRequest(url, request, signal);
 
         const response = await fetch(`${url.replace(/\/$/, '')}/${encoded}`, {
