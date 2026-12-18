@@ -36,7 +36,7 @@ export class Ocsp {
         if (input.hasTimestamp && input.stapledResponses.length) {
             for (const response of input.stapledResponses) {
                 const code = await this.evaluateResponse(response, input, true);
-                if (code) return code;
+                if (code === ValidationStatusCode.SigningCredentialNotRevoked) return code;
             }
             return ValidationStatusCode.SigningCredentialOCSPRevoked;
         }
