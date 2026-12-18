@@ -8,3 +8,6 @@ dist
 
 # WebStorm IDE files
 /.idea
+
+# OCSP fixture generator output (contains private keys)
+tests/fixtures/ocsp/work/

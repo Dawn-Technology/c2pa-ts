@@ -17,6 +17,26 @@ export interface ValidationOptions {
 
     /** Dedicated trust anchors for timestamp authority chains */
     timestampTrustAnchors?: (string | Uint8Array | X509Certificate)[];
+
+    /** Online OCSP revocation checks */
+    ocsp?: OcspOptions;
+}
+
+/**
+ * Options for online OCSP revocation checks.
+ */
+export interface OcspOptions {
+    /** Query the OCSP responder of the signing certificate when no stapled response can be used. Default false. */
+    checkOnline?: boolean;
+
+    /** Overrides the OCSP responder URL from the certificate's AuthorityInfoAccess extension */
+    responderUrl?: string;
+
+    /** Sends an OCSP request and returns the DER encoded response. Defaults to `fetch`. */
+    transport?: (url: string, request: Uint8Array, signal: AbortSignal) => Promise<Uint8Array>;
+
+    /** Timeout for an online OCSP request in milliseconds. Default 5000. */
+    timeoutMs?: number;
 }
 
 /**

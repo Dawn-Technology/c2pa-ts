@@ -19,6 +19,7 @@ import { CawgValidationOptions, ValidationError, ValidationResult, ValidationSta
 import { Timestamp, TimestampProvider } from '../rfc3161';
 import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
+import { evaluateRevocationStatus } from './OcspRevocation';
 import { Signer } from './Signer';
 import { SigStructure } from './SigStructure';
 import { TrustList } from './TrustList';
@@ -40,6 +41,8 @@ export class Signature {
     public signature?: Uint8Array;
     public timestampTokens: TimestampToken[] = [];
     public paddingLength = 0;
+    /** DER encoded OCSP responses stapled in the rVals header */
+    public ocspResponses: Uint8Array[] = [];
 
     private validatedTimestamp: Date | undefined;
 
@@ -111,6 +114,7 @@ export class Signature {
         }
 
         signature.signature = rawContent[3];
+        signature.ocspResponses = unprotectedBucket.rVals?.ocspVals ?? [];
 
         signature.timestampTokens.push(
             ...Signature.readTimestamps(protectedBucket.sigTst ?? unprotectedBucket.sigTst, TimestampVersion.V1),
@@ -574,6 +578,17 @@ export class Signature {
         if (code === ValidationStatusCode.SigningCredentialTrusted) result.addInformational(code, sourceBox);
         else result.addError(code, sourceBox);
 
+        if (code === ValidationStatusCode.SigningCredentialTrusted) {
+            const revocationCode = await this.validateRevocationStatus(trustAnchors, validationOptions);
+            if (revocationCode) {
+                if (Signature.isInformationalRevocationCode(revocationCode)) {
+                    result.addInformational(revocationCode, sourceBox);
+                } else {
+                    result.addError(revocationCode, sourceBox);
+                }
+            }
+        }
+
         try {
             const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
 
@@ -596,6 +611,39 @@ export class Signature {
         return result;
     }
 
+    private async validateRevocationStatus(
+        trustAnchors: X509Certificate[],
+        validationOptions?: CawgValidationOptions,
+    ): Promise<ValidationStatusCode | undefined> {
+        if (!this.certificate) return undefined;
+
+        const issuer =
+            [...this.chainCertificates, ...trustAnchors].find(candidate =>
+                Signature.keyIdsMatch(this.certificate!, candidate),
+            ) ??
+            [...this.chainCertificates, ...trustAnchors].find(
+                candidate => candidate.subject === this.certificate!.issuer,
+            );
+        if (!issuer) return undefined;
+
+        return evaluateRevocationStatus({
+            certificate: this.certificate,
+            issuer,
+            attestedTime: this.validatedTimestamp ?? new Date(),
+            hasTimestamp: this.validatedTimestamp !== undefined,
+            options: validationOptions ?? {},
+            stapledResponses: this.ocspResponses,
+        });
+    }
+
+    private static isInformationalRevocationCode(code: ValidationStatusCode): boolean {
+        return (
+            code === ValidationStatusCode.SigningCredentialNotRevoked ||
+            code === ValidationStatusCode.SigningCredentialOCSPSkipped ||
+            code === ValidationStatusCode.SigningCredentialOCSPInaccessible
+        );
+    }
+
     /** @internal */
     public static validateCertificate(
         certificate: X509Certificate,
@@ -603,8 +651,6 @@ export class Signature {
         isUsedForManifestSigning: boolean,
     ): ValidationStatusCode {
         const rawCertificate = AsnConvert.parse(certificate.rawData, ASN1Certificate).tbsCertificate;
-
-        // TODO verify OCSP
 
         // Check various fields required by the C2PA specification
         if (rawCertificate.version !== ASN1Version.v3) return ValidationStatusCode.SigningCredentialInvalid;
