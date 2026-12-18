@@ -1,5 +1,6 @@
 export * from './Algorithms';
 export * from './LocalSigner';
+export * from './OcspRevocation';
 export * from './Signature';
 export * from './Signer';
 export * from './TrustList';

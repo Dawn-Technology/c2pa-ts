@@ -123,6 +123,22 @@ openssl ocsp -index index.txt -CA ca.pem -rsigner ocsp-signer.pem -rkey ocsp-sig
 openssl ocsp -index index.txt -CA ca.pem -rsigner ocsp-expired.pem -rkey ocsp-expired.key \
     -issuer ca.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout delegated-expired.der
 
+# Delegated responder with the CA flag set, which must be rejected
+cat > ocsp-ca.ext <<'EOF'
+[ ocspca ]
+basicConstraints = critical, CA:TRUE
+keyUsage = critical, keyCertSign, digitalSignature
+extendedKeyUsage = OCSPSigning
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+EOF
+openssl ecparam -name prime256v1 -genkey -noout -out ocsp-ca.key
+openssl req -new -key ocsp-ca.key -subj "/CN=C2PA OCSP CA Responder/O=c2pa-ts" -out ocsp-ca.csr
+openssl ca -batch -config openssl.cnf -in ocsp-ca.csr -extfile ocsp-ca.ext -extensions ocspca \
+    -notext -out ocsp-ca.pem
+openssl ocsp -index index.txt -CA ca.pem -rsigner ocsp-ca.pem -rkey ocsp-ca.key \
+    -issuer ca.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout delegated-ca.der
+
 # Response for leaf-good signed by an untrusted responder
 openssl ocsp -index index.txt -CA ca.pem -rsigner rogue.pem -rkey rogue.key \
     -issuer ca.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout rogue-signed.der
@@ -211,5 +227,7 @@ cd ..
 cp work/ca.pem work/leaf-good.pem work/leaf-revoked.pem work/leaf-removed.pem work/leaf-unknown.pem work/leaf-revoked-late.pem .
 cp work/int.pem work/leaf-int-good.pem work/leaf-int-revoked.pem work/leaf-int-good.der work/leaf-int-revoked.der .
 cp work/leaf-good.der work/leaf-revoked.der work/leaf-removed.der work/leaf-unknown.der work/leaf-revoked-late.der work/rogue-signed.der .
-cp work/leaf-good-no-nextupdate.der work/delegated-good.der work/delegated-good-bykey.der work/delegated-expired.der .
+cp work/leaf-good-no-nextupdate.der work/delegated-good.der work/delegated-good-bykey.der work/delegated-expired.der work/delegated-ca.der .
+# Test-only PKCS#8 key for leaf-good, used by the stapling round-trip test
+openssl pkcs8 -topk8 -nocrypt -in work/leaf-good.key -out leaf-good.key
 echo "OCSP fixtures generated in $(pwd)"

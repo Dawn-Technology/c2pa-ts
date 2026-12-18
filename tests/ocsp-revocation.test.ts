@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { X509Certificate } from '@peculiar/x509';
 import { describe, it } from 'bun:test';
-import { evaluateRevocationStatus } from '../src/cose/OcspRevocation';
+import { evaluateRevocationStatus, fetchStapledResponse } from '../src/cose/OcspRevocation';
 import { ValidationStatusCode } from '../src/manifest';
 import type { OcspOptions } from '../src/manifest/ValidationOptions';
 
@@ -29,6 +29,7 @@ const responses = {
     delegatedGood: readDer('delegated-good.der'),
     delegatedGoodByKey: readDer('delegated-good-bykey.der'),
     delegatedExpired: readDer('delegated-expired.der'),
+    delegatedCaFlag: readDer('delegated-ca.der'),
 };
 
 const NOW = new Date();
@@ -121,6 +122,13 @@ describe('OCSP revocation: online responses', () => {
     it('reports inaccessible when the delegated responder certificate is expired', async () => {
         assert.equal(
             await online(good, responses.delegatedExpired),
+            ValidationStatusCode.SigningCredentialOCSPInaccessible,
+        );
+    });
+
+    it('reports inaccessible when the delegated responder certificate has the CA flag set', async () => {
+        assert.equal(
+            await online(good, responses.delegatedCaFlag),
             ValidationStatusCode.SigningCredentialOCSPInaccessible,
         );
     });
@@ -244,6 +252,41 @@ describe('OCSP revocation: stapled responses', () => {
             stapledResponses: [responses.rogue],
         });
         assert.equal(code, ValidationStatusCode.SigningCredentialOCSPRevoked);
+    });
+
+    it('rejects a stapled response without nextUpdate outside the producedAt bound', async () => {
+        const code = await evaluateRevocationStatus({
+            certificate: good,
+            issuer: ca,
+            attestedTime: FAR_FUTURE,
+            hasTimestamp: true,
+            options: {},
+            stapledResponses: [responses.noNextUpdate],
+        });
+        assert.equal(code, ValidationStatusCode.SigningCredentialOCSPRevoked);
+    });
+});
+
+describe('OCSP revocation: fetching a response to staple', () => {
+    it('returns the responder bytes for a good certificate', async () => {
+        const { transport, calls } = fixedTransport(responses.good);
+        const stapled = await fetchStapledResponse(good, ca, { transport, responderUrl: 'http://localhost:9999/' });
+        assert.deepEqual(stapled, responses.good);
+        assert.equal(calls[0].url, 'http://localhost:9999/');
+    });
+
+    it('rejects a response that does not report the certificate as good', async () => {
+        await assert.rejects(
+            fetchStapledResponse(revoked, ca, { transport: fixedTransport(responses.revoked).transport }),
+            /does not report the signing certificate as good/,
+        );
+    });
+
+    it('rejects when no responder URL is available', async () => {
+        await assert.rejects(
+            fetchStapledResponse(ca, ca, { transport: failingTransport }),
+            /has no OCSP responder URL|network down/,
+        );
     });
 });
 

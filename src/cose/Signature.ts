@@ -19,7 +19,7 @@ import { CawgValidationOptions, ValidationError, ValidationResult, ValidationSta
 import { Timestamp, TimestampProvider } from '../rfc3161';
 import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
-import { evaluateRevocationStatus } from './OcspRevocation';
+import { evaluateRevocationStatus, fetchStapledResponse, OcspStaplingOptions } from './OcspRevocation';
 import { Signer } from './Signer';
 import { SigStructure } from './SigStructure';
 import { TrustList } from './TrustList';
@@ -174,6 +174,7 @@ export class Signature {
 
         // Build the unprotected bucket containing padding and timestamps
         const unprotectedBucket: UnprotectedBucket = { pad: new Uint8Array(this.paddingLength) };
+        if (this.ocspResponses.length) unprotectedBucket.rVals = { ocspVals: this.ocspResponses };
 
         const timestampTokensV1 = this.timestampTokens.filter(token => token.version === TimestampVersion.V1);
         if (timestampTokensV1.length) {
@@ -206,6 +207,7 @@ export class Signature {
      * @param signer – Signer implementation providing the signature
      * @param payload - Data to be signed
      * @param timestampProvider - Optional provider for RFC3161 timestamp
+     * @param ocspStapling - Optional options to fetch an OCSP response and staple it in the rVals header
      * @throws Error if protected bucket, algorithm or certificate is missing, or if a timestamp provider is given but does not grant a timestamp
      */
     public async sign(
@@ -213,9 +215,18 @@ export class Signature {
         payload: Uint8Array,
         timestampProvider?: TimestampProvider,
         timestampVersion: TimestampVersion = TimestampVersion.V2,
+        ocspStapling?: OcspStaplingOptions,
     ): Promise<void> {
         if (!this.rawProtectedBucket) throw new Error('Signature is missing protected bucket');
         if (!this.algorithm || !this.certificate) throw new Error('Signature is missing algorithm');
+
+        if (ocspStapling) {
+            const issuer = this.chainCertificates.find(candidate =>
+                Signature.keyIdsMatch(this.certificate!, candidate),
+            );
+            if (!issuer) throw new Error('Issuer of the signing certificate is missing');
+            this.ocspResponses = [await fetchStapledResponse(this.certificate, issuer, ocspStapling)];
+        }
 
         const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
         this.signature = await signer.sign(toBeSigned);

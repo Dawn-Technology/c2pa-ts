@@ -1,5 +1,8 @@
+import { id_RSASSA_PSS, RsaSaPssParams } from '@peculiar/asn1-rsa';
+import { AsnConvert } from '@peculiar/asn1-schema';
 import {
     AuthorityInfoAccessExtension,
+    BasicConstraintsExtension,
     ExtendedKeyUsage,
     ExtendedKeyUsageExtension,
     X509Certificate,
@@ -7,7 +10,7 @@ import {
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
 import { Crypto } from '../crypto';
-import type { HashAlgorithm } from '../crypto/types';
+import type { HashAlgorithm, SigningAlgorithm } from '../crypto/types';
 import { ValidationOptions, ValidationStatusCode } from '../manifest';
 import { BinaryHelper } from '../util';
 
@@ -32,6 +35,9 @@ const SIGNATURE_HASH_ALGORITHMS: Record<string, HashAlgorithm> = {
 };
 
 const ACCESS_METHOD_OCSP = '1.3.6.1.5.5.7.48.1';
+
+/** Options for fetching an OCSP response to staple at signing time. */
+export type OcspStaplingOptions = Omit<NonNullable<ValidationOptions['ocsp']>, 'checkOnline'>;
 
 export interface OcspEvaluationInput {
     certificate: X509Certificate;
@@ -73,6 +79,36 @@ export async function evaluateRevocationStatus(input: OcspEvaluationInput): Prom
     }
 
     return (await evaluateResponse(response, input, false)) ?? ValidationStatusCode.SigningCredentialOCSPInaccessible;
+}
+
+/**
+ * Fetches the OCSP response for a signing certificate to staple per C2PA 10.3.2.6.
+ * @throws Error when no responder is available or the response does not report the certificate as good
+ */
+export async function fetchStapledResponse(
+    certificate: X509Certificate,
+    issuer: X509Certificate,
+    options: OcspStaplingOptions,
+): Promise<Uint8Array> {
+    const url = options.responderUrl ?? getOcspUrl(certificate);
+    if (!url) throw new Error('Signing certificate has no OCSP responder URL');
+
+    const request = await createOcspRequest(certificate, issuer);
+    const transport = options.transport ?? postOcspRequest;
+    const response = await transport(url, request, AbortSignal.timeout(options.timeoutMs ?? DEFAULT_OCSP_TIMEOUT_MS));
+
+    const input: OcspEvaluationInput = {
+        certificate,
+        issuer,
+        attestedTime: new Date(),
+        hasTimestamp: false,
+        options: {},
+        stapledResponses: [],
+    };
+    if ((await evaluateResponse(response, input, false)) !== ValidationStatusCode.SigningCredentialNotRevoked) {
+        throw new Error('OCSP response does not report the signing certificate as good');
+    }
+    return response;
 }
 
 /** Builds the OCSP query of C2PA 15.9.2 per RFC 6960 section 4.1, with SHA-1 CertID as RFC 6960 recommends. */
@@ -120,7 +156,7 @@ async function evaluateResponse(
     const single = await findSingleResponse(basic, input.certificate, input.issuer);
     if (!single) return undefined;
 
-    return decideStatus(single, input, stapled);
+    return decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
 }
 
 /** Decodes the response and its BasicOCSPResponse per RFC 6960 section 3 and 4.2.1, required by C2PA 15.9.1. */
@@ -169,6 +205,7 @@ async function isDelegatedResponder(
 ): Promise<boolean> {
     const eku = cert.getExtension(ExtendedKeyUsageExtension);
     if (eku?.usages.length !== 1 || eku.usages[0] !== ExtendedKeyUsage.ocspSigning) return false;
+    if (cert.getExtension(BasicConstraintsExtension)?.ca) return false;
     if (producedAt < cert.notBefore || producedAt > cert.notAfter) return false;
     return cert.verify({ publicKey: issuer.publicKey, signatureOnly: true });
 }
@@ -199,8 +236,15 @@ async function verifyResponseSignature(basic: pkijs.BasicOCSPResponse, signer: X
         const namedCurveOID: string | undefined =
             params instanceof asn1js.ObjectIdentifier ? params.getValue() : undefined;
 
-        const hash = SIGNATURE_HASH_ALGORITHMS[basic.signatureAlgorithm.algorithmId];
-        const algorithm = Crypto.getSigningAlgorithmByOID(spki.algorithm.algorithmId, hash, namedCurveOID);
+        const sigOid = basic.signatureAlgorithm.algorithmId;
+        const algorithm =
+            sigOid === id_RSASSA_PSS ?
+                getPssAlgorithm(basic.signatureAlgorithm)
+            :   Crypto.getSigningAlgorithmByOID(
+                    spki.algorithm.algorithmId,
+                    SIGNATURE_HASH_ALGORITHMS[sigOid],
+                    namedCurveOID,
+                );
         if (!algorithm) return false;
 
         const tbs = (basic.tbsResponseData.toSchema() as asn1js.BaseBlock).toBER();
@@ -214,6 +258,16 @@ async function verifyResponseSignature(basic: pkijs.BasicOCSPResponse, signer: X
     } catch {
         return false;
     }
+}
+
+/** Maps RSASSA-PSS-params (RFC 4055 section 3.1) to a signing algorithm. Explicit parameters are required. */
+function getPssAlgorithm(signatureAlgorithm: pkijs.AlgorithmIdentifier): SigningAlgorithm | undefined {
+    if (!signatureAlgorithm.algorithmParams) return undefined;
+    const paramsBytes = (signatureAlgorithm.algorithmParams as asn1js.BaseBlock).toBER();
+    const params = AsnConvert.parse(new Uint8Array(paramsBytes), RsaSaPssParams);
+    const hash = CERT_ID_HASH_NAMES[params.hashAlgorithm.algorithm] as HashAlgorithm | undefined;
+    if (!hash) return undefined;
+    return { name: 'RSA-PSS', hash, saltLength: params.saltLength };
 }
 
 /** Finds the SingleResponse for the certificate by CertID, as required by C2PA 15.9.1 (RFC 6960 section 4.1.1). */
@@ -272,18 +326,18 @@ function parseCertStatus(certStatus: asn1js.BaseBlock): CertStatus {
  */
 function decideStatus(
     single: pkijs.SingleResponse,
+    producedAt: Date,
     input: OcspEvaluationInput,
     stapled: boolean,
 ): ValidationStatusCode {
     const status = parseCertStatus(single.certStatus as asn1js.BaseBlock);
     const removedFromCrl = status.state === 'revoked' && status.reason === REASON_REMOVE_FROM_CRL;
     const { attestedTime } = input;
-    // RFC 6960 4.2.2: without nextUpdate, newer revocation information is always available, so the window is open-ended; c2pa-rs caps it at producedAt+24h
-    const insideInterval =
-        attestedTime >= single.thisUpdate && (single.nextUpdate === undefined || attestedTime <= single.nextUpdate);
+    // Without nextUpdate, online windows are open-ended (RFC 6960 4.2.2); stapled windows end at producedAt (C2PA 15.9.1)
+    const upperBound = stapled ? (single.nextUpdate ?? producedAt) : single.nextUpdate;
+    const insideInterval = attestedTime > single.thisUpdate && (upperBound === undefined || attestedTime < upperBound);
 
     if (stapled) {
-        // Accepted when the attested time precedes thisUpdate; c2pa-rs treats this case as inconclusive
         const established =
             (status.state === 'good' || removedFromCrl) && (attestedTime < single.thisUpdate || insideInterval);
         return established ?
@@ -292,7 +346,6 @@ function decideStatus(
     }
 
     if (status.state === 'unknown') return ValidationStatusCode.SigningCredentialOCSPUnknown;
-    // Online good outside the window is revoked here (see decideStatus doc); c2pa-rs treats it as inconclusive
     if (status.state === 'good' || removedFromCrl) {
         return insideInterval ?
                 ValidationStatusCode.SigningCredentialNotRevoked

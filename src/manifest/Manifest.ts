@@ -1,5 +1,5 @@
 import { Asset } from '../asset';
-import { Signer } from '../cose';
+import { OcspStaplingOptions, Signer } from '../cose';
 import { HashAlgorithm } from '../crypto';
 import { Crypto } from '../crypto/Crypto';
 import * as JUMBF from '../jumbf';
@@ -693,9 +693,14 @@ export class Manifest implements ManifestComponent {
      * Prepares the manifest for signing and fills in the signature
      * @param privateKey - Private key in PKCS#8 format
      * @param timestampProvider - An optional timestamp provider to add an RFC3161 timestamp
+     * @param ocspStapling - An optional OCSP stapling configuration to embed a revocation response
      * @throws Error if manifest has no claim or signature
      */
-    public async sign(signer: Signer, timestampProvider?: TimestampProvider): Promise<void> {
+    public async sign(
+        signer: Signer,
+        timestampProvider?: TimestampProvider,
+        ocspStapling?: OcspStaplingOptions,
+    ): Promise<void> {
         if (!this.claim) throw new Error('Manifest does not have claim');
         if (!this.signature) throw new Error('Manifest does not have signature');
 
@@ -705,7 +710,7 @@ export class Manifest implements ManifestComponent {
             await this.updateHashedReference(reference);
         }
 
-        await this.signature.sign(signer, this.claim.getBytes(this.claim, true)!, timestampProvider);
+        await this.signature.sign(signer, this.claim.getBytes(this.claim, true)!, timestampProvider, ocspStapling);
     }
 
     /**
