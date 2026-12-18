@@ -100,13 +100,18 @@ export class Signature implements ManifestComponent {
         return new Signature(coseSignature);
     }
 
-    public async sign(signer: COSE.Signer, payload: Uint8Array, timestampProvider?: TimestampProvider): Promise<void> {
+    public async sign(
+        signer: COSE.Signer,
+        payload: Uint8Array,
+        timestampProvider?: TimestampProvider,
+        ocspStapling?: COSE.OcspStaplingOptions,
+    ): Promise<void> {
         const schema = JUMBF.SuperBox.schema;
 
         // Measure the size before adding the signature
         const previousLength = schema.measure(this.generateJUMBFBox()).size;
 
-        await this.signatureData.sign(signer, payload, timestampProvider);
+        await this.signatureData.sign(signer, payload, timestampProvider, undefined, ocspStapling);
 
         // Measure the new length after signature is added and adjust padding as necessary
         const adjust = schema.measure(this.generateJUMBFBox()).size - previousLength;

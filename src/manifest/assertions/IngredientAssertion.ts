@@ -1,11 +1,12 @@
-import { Signature } from '../../cose/Signature';
 import * as JUMBF from '../../jumbf';
 import { BinaryHelper } from '../../util';
 import { Claim } from '../Claim';
 import { Manifest } from '../Manifest';
 import * as raw from '../rawTypes';
+import { Signature } from '../Signature';
 import { HashedURI, RelationshipType, ValidationStatusCode } from '../types';
 import { ValidationError } from '../ValidationError';
+import { CawgValidationOptions } from '../ValidationOptions';
 import { ValidationResult } from '../ValidationResult';
 import { Assertion } from './Assertion';
 import { AssertionLabels } from './AssertionLabels';
@@ -442,9 +443,13 @@ export class IngredientAssertion extends Assertion {
     /**
      * Validates an ingredient assertion against a manifest
      * @param manifest - The manifest containing this ingredient
+     * @param validationOptions - Options (trust anchors, OCSP) used for the ingredient's claim signature
      * @returns Promise resolving to ValidationResult
      */
-    public override async validate(manifest: Manifest): Promise<ValidationResult> {
+    public override async validate(
+        manifest: Manifest,
+        validationOptions?: CawgValidationOptions,
+    ): Promise<ValidationResult> {
         const result = await super.validate(manifest);
 
         if (!this.relationship) {
@@ -458,7 +463,11 @@ export class IngredientAssertion extends Assertion {
                 result.addInformational(ValidationStatusCode.IngredientManifestValidated, this.sourceBox);
 
                 if (this.claimSignature) {
-                    const ingredientManifest = manifest.parentStore.getManifestByLabel(this.activeManifest.uri);
+                    // activeManifest is a JUMBF URI (self#jumbf=/c2pa/<label>), not a bare manifest label
+                    const ingredientLabel = /^self#jumbf=\/?c2pa\/([^/]+)$/.exec(this.activeManifest.uri)?.[1];
+                    const ingredientManifest =
+                        ingredientLabel ? manifest.parentStore.getManifestByLabel(ingredientLabel) : undefined;
+                    if (!ingredientManifest?.claim) throw new Error('Referenced manifest not found');
                     if (ingredientManifest?.claim) {
                         const claimBytes = ingredientManifest.claim.getBytes(ingredientManifest.claim);
                         if (claimBytes) {
@@ -466,7 +475,10 @@ export class IngredientAssertion extends Assertion {
                                 ingredientManifest.claim.signatureRef,
                             );
                             if (signatureComponent instanceof Signature) {
-                                const signatureResult = await signatureComponent.validate(claimBytes);
+                                const signatureResult = await signatureComponent.validate(
+                                    claimBytes,
+                                    validationOptions,
+                                );
                                 if (signatureResult.isValid) {
                                     result.addInformational(
                                         ValidationStatusCode.IngredientClaimSignatureValidated,
@@ -478,7 +490,8 @@ export class IngredientAssertion extends Assertion {
                                         this.sourceBox,
                                     );
                                     for (const entry of signatureResult.statusEntries) {
-                                        result.addError(entry.code, this.sourceBox, entry.explanation);
+                                        if (!entry.success)
+                                            result.addError(entry.code, this.sourceBox, entry.explanation);
                                     }
                                 }
                             } else {

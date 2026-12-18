@@ -1,5 +1,8 @@
 import { X509Certificate } from '@peculiar/x509';
 
+/** Default timeout for an online OCSP request in milliseconds. */
+export const DEFAULT_OCSP_TIMEOUT_MS = 5000;
+
 /**
  * Options for signature validation.
  *
@@ -17,6 +20,29 @@ export interface ValidationOptions {
 
     /** Dedicated trust anchors for timestamp authority chains */
     timestampTrustAnchors?: (string | Uint8Array | X509Certificate)[];
+
+    /** Online OCSP revocation checks */
+    ocsp?: OcspOptions;
+}
+
+/**
+ * Options for online OCSP revocation checks.
+ */
+export interface OcspOptions {
+    /** Query the OCSP responder of the signing certificate when no stapled response can be used. Default false. */
+    checkOnline?: boolean;
+
+    /** Overrides the OCSP responder URL from the certificate's AuthorityInfoAccess extension */
+    responderUrl?: string;
+
+    /** Sends an OCSP request and returns the DER encoded response. Defaults to `fetch`. */
+    transport?: (url: string, request: Uint8Array, signal: AbortSignal) => Promise<Uint8Array>;
+
+    /** HTTP method of the default transport. GET (RFC 6960 A.1.1) allows caching; long requests fall back to POST. Default POST. */
+    method?: 'POST' | 'GET';
+
+    /** Timeout for an online OCSP request in milliseconds. Default 5000. */
+    timeoutMs?: number;
 }
 
 /**
