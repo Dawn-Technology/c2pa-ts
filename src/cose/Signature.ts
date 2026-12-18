@@ -645,7 +645,14 @@ export class Signature {
             [...this.chainCertificates, ...trustAnchors],
             attestedTime,
         );
-        if (!issuer) return undefined;
+        if (!issuer) {
+            if (this.validatedTimestamp !== undefined && this.ocspResponses.length) {
+                return ValidationStatusCode.SigningCredentialOCSPRevoked;
+            }
+            return validationOptions?.ocsp?.checkOnline ?
+                    ValidationStatusCode.SigningCredentialOCSPInaccessible
+                :   undefined;
+        }
 
         return new Ocsp(this.certificate, issuer, validationOptions?.ocsp ?? {}).evaluateRevocationStatus({
             attestedTime,
