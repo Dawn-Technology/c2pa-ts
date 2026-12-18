@@ -139,9 +139,40 @@ openssl ca -batch -config openssl.cnf -in ocsp-ca.csr -extfile ocsp-ca.ext -exte
 openssl ocsp -index index.txt -CA ca.pem -rsigner ocsp-ca.pem -rkey ocsp-ca.key \
     -issuer ca.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout delegated-ca.der
 
+# Delegated responder with an extra EKU next to OCSPSigning, which must be rejected
+cat > ocsp-extra-eku.ext <<'EOF'
+[ ocspeku ]
+basicConstraints = CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = OCSPSigning, emailProtection
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+EOF
+openssl ecparam -name prime256v1 -genkey -noout -out ocsp-extra-eku.key
+openssl req -new -key ocsp-extra-eku.key -subj "/CN=C2PA OCSP Extra EKU Responder/O=c2pa-ts" -out ocsp-extra-eku.csr
+openssl ca -batch -config openssl.cnf -in ocsp-extra-eku.csr -extfile ocsp-extra-eku.ext -extensions ocspeku \
+    -notext -out ocsp-extra-eku.pem
+openssl ocsp -index index.txt -CA ca.pem -rsigner ocsp-extra-eku.pem -rkey ocsp-extra-eku.key \
+    -issuer ca.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout delegated-extra-eku.der
+
+# Delegated responder that only becomes valid in 2099, so it is not yet valid at the production time of the response
+openssl ecparam -name prime256v1 -genkey -noout -out ocsp-future.key
+openssl req -new -key ocsp-future.key -subj "/CN=C2PA OCSP Future Responder/O=c2pa-ts" -out ocsp-future.csr
+openssl ca -batch -config openssl.cnf -in ocsp-future.csr -extfile ocsp-signer.ext -extensions ocsp \
+    -startdate 20990101000000Z -enddate 21000101000000Z -notext -out ocsp-future.pem
+openssl ocsp -index index.txt -CA ca.pem -rsigner ocsp-future.pem -rkey ocsp-future.key \
+    -issuer ca.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout delegated-future.der
+
 # Response for leaf-good signed by an untrusted responder
 openssl ocsp -index index.txt -CA ca.pem -rsigner rogue.pem -rkey rogue.key \
     -issuer ca.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout rogue-signed.der
+
+# One response that covers two certificates (revoked first), and one that echoes a request nonce
+openssl ocsp -index index.txt -CA ca.pem -rsigner ca.pem -rkey ca.key -issuer ca.pem \
+    -cert leaf-revoked.pem -cert leaf-good.pem -no_nonce -ndays 3650 -respout multi-revoked-good.der
+# Without -no_nonce the request carries a nonce, which the responder echoes
+openssl ocsp -index index.txt -CA ca.pem -rsigner ca.pem -rkey ca.key -issuer ca.pem \
+    -cert leaf-good.pem -nonce -ndays 3650 -respout leaf-good-nonce.der
 
 # Intermediate CA under the root, with its own CA database (int/). c2pa-rs only fetches OCSP when the issuer is in the chain.
 cat > int.cnf <<'EOF'
@@ -228,6 +259,8 @@ cp work/ca.pem work/leaf-good.pem work/leaf-revoked.pem work/leaf-removed.pem wo
 cp work/int.pem work/leaf-int-good.pem work/leaf-int-revoked.pem work/leaf-int-good.der work/leaf-int-revoked.der .
 cp work/leaf-good.der work/leaf-revoked.der work/leaf-removed.der work/leaf-unknown.der work/leaf-revoked-late.der work/rogue-signed.der .
 cp work/leaf-good-no-nextupdate.der work/delegated-good.der work/delegated-good-bykey.der work/delegated-expired.der work/delegated-ca.der .
-# Test-only PKCS#8 key for leaf-good, used by the stapling round-trip test
+cp work/multi-revoked-good.der work/leaf-good-nonce.der work/delegated-extra-eku.der work/delegated-future.der .
+# Test-only PKCS#8 keys, used by the stapling and ingredient tests
 openssl pkcs8 -topk8 -nocrypt -in work/leaf-good.key -out leaf-good.key
+openssl pkcs8 -topk8 -nocrypt -in work/leaf-revoked.key -out leaf-revoked.key
 echo "OCSP fixtures generated in $(pwd)"

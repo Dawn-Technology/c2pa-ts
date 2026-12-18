@@ -11,3 +11,4 @@ dist
 
 # OCSP fixture generator output (contains private keys)
 tests/fixtures/ocsp/work/
+tests/fixtures/ocsp/work-algorithms/

@@ -321,7 +321,7 @@ export class Manifest implements ManifestComponent {
         }
 
         result.merge(await this.validateManifestRelationships());
-        result.merge(await this.validateIngredients());
+        result.merge(await this.validateIngredients(validationOptions));
 
         return result;
     }
@@ -739,13 +739,12 @@ export class Manifest implements ManifestComponent {
      * Validates all ingredients in the manifest
      * @returns Promise resolving to ValidationResult
      */
-    private async validateIngredients(): Promise<ValidationResult> {
+    private async validateIngredients(validationOptions?: CawgValidationOptions): Promise<ValidationResult> {
         const result = new ValidationResult();
-        const ingredients = this.assertions?.getAssertionsByLabel(AssertionLabels.ingredient) ?? [];
+        const ingredients = this.assertions?.assertions.filter(a => a instanceof IngredientAssertion) ?? [];
 
         for (const ingredient of ingredients) {
-            if (!(ingredient instanceof IngredientAssertion)) continue;
-            result.merge(await this.validateSingleIngredient(ingredient));
+            result.merge(await this.validateSingleIngredient(ingredient, validationOptions));
         }
 
         return result;
@@ -756,9 +755,12 @@ export class Manifest implements ManifestComponent {
      * @param ingredient - The ingredient assertion to validate
      * @returns Promise resolving to ValidationResult
      */
-    private async validateSingleIngredient(ingredient: IngredientAssertion): Promise<ValidationResult> {
+    private async validateSingleIngredient(
+        ingredient: IngredientAssertion,
+        validationOptions?: CawgValidationOptions,
+    ): Promise<ValidationResult> {
         const result = new ValidationResult();
-        result.merge(await ingredient.validate(this));
+        result.merge(await ingredient.validate(this, validationOptions));
 
         if (!ingredient.activeManifest) {
             result.addInformational(ValidationStatusCode.IngredientUnknownProvenance, ingredient.sourceBox);

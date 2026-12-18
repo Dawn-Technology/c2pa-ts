@@ -71,7 +71,7 @@ export async function evaluateRevocationStatus(input: OcspEvaluationInput): Prom
     let response: Uint8Array;
     try {
         const request = await createOcspRequest(input.certificate, input.issuer);
-        const transport = input.options.ocsp?.transport ?? postOcspRequest;
+        const transport = input.options.ocsp?.transport ?? defaultTransport(input.options.ocsp?.method);
         const signal = AbortSignal.timeout(input.options.ocsp?.timeoutMs ?? DEFAULT_OCSP_TIMEOUT_MS);
         response = await transport(url, request, signal);
     } catch {
@@ -94,7 +94,7 @@ export async function fetchStapledResponse(
     if (!url) throw new Error('Signing certificate has no OCSP responder URL');
 
     const request = await createOcspRequest(certificate, issuer);
-    const transport = options.transport ?? postOcspRequest;
+    const transport = options.transport ?? defaultTransport(options.method);
     const response = await transport(url, request, AbortSignal.timeout(options.timeoutMs ?? DEFAULT_OCSP_TIMEOUT_MS));
 
     const input: OcspEvaluationInput = {
@@ -126,6 +126,27 @@ export async function createOcspRequest(certificate: X509Certificate, issuer: X5
 function getOcspUrl(certificate: X509Certificate): string | undefined {
     const aia = certificate.getExtension(AuthorityInfoAccessExtension);
     return aia?.ocsp.find(name => name.type === 'url')?.value;
+}
+
+/** RFC 6960 A.1.1: a GET request is only allowed when the complete encoded request stays below this size */
+const MAX_GET_REQUEST_LENGTH = 255;
+
+function defaultTransport(method: 'POST' | 'GET' = 'POST') {
+    return method === 'GET' ? getOcspRequest : postOcspRequest;
+}
+
+/** Sends the query over HTTP GET (RFC 6960 A.1.1), falling back to POST when the encoded request is too long. */
+async function getOcspRequest(url: string, request: Uint8Array, signal: AbortSignal): Promise<Uint8Array> {
+    const encoded = encodeURIComponent(Buffer.from(request).toString('base64'));
+    if (encoded.length >= MAX_GET_REQUEST_LENGTH) return postOcspRequest(url, request, signal);
+
+    const response = await fetch(`${url.replace(/\/$/, '')}/${encoded}`, {
+        method: 'GET',
+        headers: { accept: 'application/ocsp-response' },
+        signal,
+    });
+    if (!response.ok) throw new Error(`OCSP responder returned HTTP ${response.status}`);
+    return new Uint8Array(await response.arrayBuffer());
 }
 
 /** Sends the query over HTTP POST to the responder (C2PA 15.9.2, RFC 6960 Appendix A.1). */
@@ -191,6 +212,7 @@ async function verifyResponder(basic: pkijs.BasicOCSPResponse, issuer: X509Certi
     }
 
     for (const signer of candidates) {
+        if (!hasAcceptableKey(signer)) continue;
         if (!(await matchesResponderId(responderID, signer))) continue;
         if (await verifyResponseSignature(basic, signer)) return true;
     }
@@ -265,9 +287,17 @@ function getPssAlgorithm(signatureAlgorithm: pkijs.AlgorithmIdentifier): Signing
     if (!signatureAlgorithm.algorithmParams) return undefined;
     const paramsBytes = (signatureAlgorithm.algorithmParams as asn1js.BaseBlock).toBER();
     const params = AsnConvert.parse(new Uint8Array(paramsBytes), RsaSaPssParams);
-    const hash = CERT_ID_HASH_NAMES[params.hashAlgorithm.algorithm] as HashAlgorithm | undefined;
-    if (!hash) return undefined;
-    return { name: 'RSA-PSS', hash, saltLength: params.saltLength };
+    const hashName = CERT_ID_HASH_NAMES[params.hashAlgorithm.algorithm];
+    // The C2PA certificate profile (14.5.1.1) only allows SHA-256, SHA-384 and SHA-512 for RSASSA-PSS
+    if (!hashName || hashName === 'SHA-1') return undefined;
+    return { name: 'RSA-PSS', hash: hashName as HashAlgorithm, saltLength: params.saltLength };
+}
+
+/** C2PA 14.5.1.1: RSA keys need a modulus of at least 2048 bits. */
+function hasAcceptableKey(certificate: X509Certificate): boolean {
+    const algorithm = certificate.publicKey.algorithm;
+    if (algorithm.name !== 'RSASSA-PKCS1-v1_5' && algorithm.name !== 'RSA-PSS') return true;
+    return (algorithm as RsaHashedKeyAlgorithm).modulusLength >= 2048;
 }
 
 /** Finds the SingleResponse for the certificate by CertID, as required by C2PA 15.9.1 (RFC 6960 section 4.1.1). */

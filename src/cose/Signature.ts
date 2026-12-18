@@ -207,8 +207,8 @@ export class Signature {
      * @param signer – Signer implementation providing the signature
      * @param payload - Data to be signed
      * @param timestampProvider - Optional provider for RFC3161 timestamp
-     * @param ocspStapling - Optional options to fetch an OCSP response and staple it in the rVals header
-     * @throws Error if protected bucket, algorithm or certificate is missing, or if a timestamp provider is given but does not grant a timestamp
+     * @param ocspStapling - Optional options to fetch an OCSP response and staple it in the rVals header; requires a timestamp provider
+     * @throws Error if protected bucket, algorithm or certificate is missing, if stapling is requested without a timestamp provider, or if a timestamp provider is given but does not grant a timestamp
      */
     public async sign(
         signer: Signer,
@@ -219,6 +219,9 @@ export class Signature {
     ): Promise<void> {
         if (!this.rawProtectedBucket) throw new Error('Signature is missing protected bucket');
         if (!this.algorithm || !this.certificate) throw new Error('Signature is missing algorithm');
+
+        // C2PA 10.3.2.6: stapled revocation information requires a trusted time-stamp
+        if (ocspStapling && !timestampProvider) throw new Error('OCSP stapling requires a timestamp provider');
 
         if (ocspStapling) {
             const issuer = this.chainCertificates.find(candidate =>

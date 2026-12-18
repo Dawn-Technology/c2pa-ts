@@ -35,6 +35,9 @@ export interface OcspOptions {
     /** Sends an OCSP request and returns the DER encoded response. Defaults to `fetch`. */
     transport?: (url: string, request: Uint8Array, signal: AbortSignal) => Promise<Uint8Array>;
 
+    /** HTTP method of the default transport. GET (RFC 6960 A.1.1) allows caching; long requests fall back to POST. Default POST. */
+    method?: 'POST' | 'GET';
+
     /** Timeout for an online OCSP request in milliseconds. Default 5000. */
     timeoutMs?: number;
 }
