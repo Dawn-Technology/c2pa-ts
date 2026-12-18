@@ -1,5 +1,8 @@
 import { X509Certificate } from '@peculiar/x509';
 
+/** Default timeout for an online OCSP request in milliseconds. */
+export const DEFAULT_OCSP_TIMEOUT_MS = 5000;
+
 /**
  * Options for signature validation.
  *

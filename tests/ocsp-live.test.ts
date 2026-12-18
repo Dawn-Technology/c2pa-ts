@@ -5,9 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { X509Certificate } from '@peculiar/x509';
 import { describe, it } from 'bun:test';
 import { CoseAlgorithmIdentifier, LocalSigner } from '../src/cose';
-import { evaluateRevocationStatus } from '../src/cose/OcspRevocation';
+import { Ocsp } from '../src/cose/OcspRevocation';
 import { Signature } from '../src/cose/Signature';
 import { SigStructure } from '../src/cose/SigStructure';
+import type { OcspEvaluationInput } from '../src/cose/types';
 import { CBORBox } from '../src/jumbf';
 import { ValidationStatusCode } from '../src/manifest';
 import { loadTestCertificate } from './utils/testCertificates';
@@ -17,6 +18,10 @@ import { loadTestCertificate } from './utils/testCertificates';
  *   OCSP_LIVE_URL=http://127.0.0.1:2560/ocsp OCSP_LIVE_INT_URL=http://127.0.0.1:2561/ocsp bun test tests/ocsp-live.test.ts
  * Without these variables the live suites are skipped.
  */
+type EvaluateInput = OcspEvaluationInput & { certificate: X509Certificate; issuer: X509Certificate };
+const evaluateRevocationStatus = ({ certificate, issuer, ...input }: EvaluateInput) =>
+    new Ocsp(certificate, issuer).evaluateRevocationStatus(input);
+
 const LIVE_URL = process.env.OCSP_LIVE_URL;
 const LIVE_INT_URL = process.env.OCSP_LIVE_INT_URL;
 const FIXTURES = fileURLToPath(new URL('./fixtures/ocsp/', import.meta.url));

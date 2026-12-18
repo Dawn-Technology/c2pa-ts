@@ -19,13 +19,14 @@ import { CawgValidationOptions, ValidationError, ValidationResult, ValidationSta
 import { Timestamp, TimestampProvider } from '../rfc3161';
 import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
-import { evaluateRevocationStatus, fetchStapledResponse, OcspStaplingOptions } from './OcspRevocation';
+import { Ocsp } from './OcspRevocation';
 import { Signer } from './Signer';
 import { SigStructure } from './SigStructure';
 import { TrustList } from './TrustList';
 import {
     AdditionalEKU,
     CoseSignature,
+    OcspStaplingOptions,
     ProtectedBucket,
     TimestampToken,
     TimestampVersion,
@@ -228,7 +229,7 @@ export class Signature {
                 Signature.keyIdsMatch(this.certificate!, candidate),
             );
             if (!issuer) throw new Error('Issuer of the signing certificate is missing');
-            this.ocspResponses = [await fetchStapledResponse(this.certificate, issuer, ocspStapling)];
+            this.ocspResponses = [await new Ocsp(this.certificate, issuer).fetchStapledResponse(ocspStapling)];
         }
 
         const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
@@ -640,9 +641,7 @@ export class Signature {
             );
         if (!issuer) return undefined;
 
-        return evaluateRevocationStatus({
-            certificate: this.certificate,
-            issuer,
+        return new Ocsp(this.certificate, issuer).evaluateRevocationStatus({
             attestedTime: this.validatedTimestamp ?? new Date(),
             hasTimestamp: this.validatedTimestamp !== undefined,
             options: validationOptions ?? {},

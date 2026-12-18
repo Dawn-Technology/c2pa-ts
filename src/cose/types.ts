@@ -1,5 +1,6 @@
 import { X509Certificate } from '@peculiar/x509';
 import * as pkijs from 'pkijs';
+import type { ValidationOptions } from '../manifest';
 
 export interface TstContainer {
     tstTokens: {
@@ -49,3 +50,21 @@ export interface TimestampToken {
 }
 
 export type TrustListImportType = string | Uint8Array | X509Certificate;
+
+/** Options for fetching an OCSP response to staple at signing time. */
+export type OcspStaplingOptions = Omit<NonNullable<ValidationOptions['ocsp']>, 'checkOnline'>;
+
+export interface OcspEvaluationInput {
+    /** Attested time from the time-stamp, or the current time when the manifest has no valid time-stamp */
+    attestedTime: Date;
+    /** True when `attestedTime` is backed by a validated time-stamp */
+    hasTimestamp: boolean;
+    /** DER encoded OCSP responses from the rVals header */
+    stapledResponses: Uint8Array[];
+}
+
+export type CertStatus =
+    { state: 'good' } | { state: 'unknown' } | { state: 'revoked'; revocationTime?: Date; reason?: number };
+
+/** CRLReason removeFromCRL (RFC 5280 section 5.3.1) */
+export const REASON_REMOVE_FROM_CRL = 8;

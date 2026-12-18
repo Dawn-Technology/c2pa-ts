@@ -7,9 +7,16 @@ import { X509Certificate } from '@peculiar/x509';
 import * as asn1js from 'asn1js';
 import { describe, it } from 'bun:test';
 import * as pkijs from 'pkijs';
-import { createOcspRequest, evaluateRevocationStatus } from '../src/cose/OcspRevocation';
+import { Ocsp } from '../src/cose/OcspRevocation';
+import type { OcspEvaluationInput } from '../src/cose/types';
 import { ValidationStatusCode } from '../src/manifest';
 import type { OcspOptions } from '../src/manifest/ValidationOptions';
+
+type EvaluateInput = OcspEvaluationInput & { certificate: X509Certificate; issuer: X509Certificate };
+const evaluateRevocationStatus = ({ certificate, issuer, ...input }: EvaluateInput) =>
+    new Ocsp(certificate, issuer).evaluateRevocationStatus(input);
+const createOcspRequest = async (certificate: X509Certificate, issuer: X509Certificate) =>
+    new Uint8Array(await new Ocsp(certificate, issuer).createOcspRequest());
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/ocsp/', import.meta.url));
 const readPem = (name: string) => new X509Certificate(readFileSync(`${FIXTURES}${name}`, 'utf8'));

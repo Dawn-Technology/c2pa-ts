@@ -3,8 +3,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { X509Certificate } from '@peculiar/x509';
 import { describe, it } from 'bun:test';
-import { evaluateRevocationStatus } from '../src/cose/OcspRevocation';
+import { Ocsp } from '../src/cose/OcspRevocation';
+import type { OcspEvaluationInput } from '../src/cose/types';
 import { ValidationStatusCode } from '../src/manifest';
+
+type EvaluateInput = OcspEvaluationInput & { certificate: X509Certificate; issuer: X509Certificate };
+const evaluateRevocationStatus = ({ certificate, issuer, ...input }: EvaluateInput) =>
+    new Ocsp(certificate, issuer).evaluateRevocationStatus(input);
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/ocsp/algorithms/', import.meta.url));
 const readPem = (name: string) => new X509Certificate(readFileSync(`${FIXTURES}${name}`, 'utf8'));
@@ -38,7 +43,7 @@ async function online(name: string, status: 'good' | 'revoked', der = readDer(`$
 }
 
 /** Changes a digit of the first GeneralizedTime (producedAt) so the structure stays valid but the signature breaks */
-function tamper(der: Uint8Array): Uint8Array {
+function tamper(der: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
     const copy = new Uint8Array(der);
     for (let i = 0; i < copy.length - 17; i++) {
         if (copy[i] === 0x18 && copy[i + 1] === 0x0f) {
