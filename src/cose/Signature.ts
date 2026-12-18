@@ -229,6 +229,7 @@ export class Signature {
         // C2PA 10.3.2.6: stapled revocation information requires a trusted time-stamp
         if (ocspStapling && !timestampProvider) throw new Error('OCSP stapling requires a timestamp provider');
 
+        this.ocspResponses = [];
         if (ocspStapling) {
             const issuer = await this.findIssuer(this.certificate, this.chainCertificates, new Date());
             if (!issuer) throw new Error('Issuer of the signing certificate is missing');
