@@ -229,7 +229,7 @@ export class Signature {
                 Signature.keyIdsMatch(this.certificate!, candidate),
             );
             if (!issuer) throw new Error('Issuer of the signing certificate is missing');
-            this.ocspResponses = [await new Ocsp(this.certificate, issuer).fetchStapledResponse(ocspStapling)];
+            this.ocspResponses = [await new Ocsp(this.certificate, issuer, ocspStapling).fetchStapledResponse(ocspStapling)];
         }
 
         const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
@@ -641,10 +641,9 @@ export class Signature {
             );
         if (!issuer) return undefined;
 
-        return new Ocsp(this.certificate, issuer).evaluateRevocationStatus({
+        return new Ocsp(this.certificate, issuer, validationOptions?.ocsp ?? {}).evaluateRevocationStatus({
             attestedTime: this.validatedTimestamp ?? new Date(),
             hasTimestamp: this.validatedTimestamp !== undefined,
-            options: validationOptions ?? {},
             stapledResponses: this.ocspResponses,
         });
     }

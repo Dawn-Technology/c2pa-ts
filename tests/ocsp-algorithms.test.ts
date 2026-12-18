@@ -6,10 +6,15 @@ import { describe, it } from 'bun:test';
 import { Ocsp } from '../src/cose/OcspRevocation';
 import type { OcspEvaluationInput } from '../src/cose/types';
 import { ValidationStatusCode } from '../src/manifest';
+import type { OcspOptions } from '../src/manifest/ValidationOptions';
 
-type EvaluateInput = OcspEvaluationInput & { certificate: X509Certificate; issuer: X509Certificate };
-const evaluateRevocationStatus = ({ certificate, issuer, ...input }: EvaluateInput) =>
-    new Ocsp(certificate, issuer).evaluateRevocationStatus(input);
+type EvaluateInput = OcspEvaluationInput & {
+    certificate: X509Certificate;
+    issuer: X509Certificate;
+    options: { ocsp?: OcspOptions };
+};
+const evaluateRevocationStatus = ({ certificate, issuer, options, ...input }: EvaluateInput) =>
+    new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus(input);
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/ocsp/algorithms/', import.meta.url));
 const readPem = (name: string) => new X509Certificate(readFileSync(`${FIXTURES}${name}`, 'utf8'));

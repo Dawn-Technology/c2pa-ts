@@ -8,11 +8,15 @@ import type { OcspEvaluationInput, OcspStaplingOptions } from '../src/cose/types
 import { ValidationStatusCode } from '../src/manifest';
 import type { OcspOptions } from '../src/manifest/ValidationOptions';
 
-type EvaluateInput = OcspEvaluationInput & { certificate: X509Certificate; issuer: X509Certificate };
-const evaluateRevocationStatus = ({ certificate, issuer, ...input }: EvaluateInput) =>
-    new Ocsp(certificate, issuer).evaluateRevocationStatus(input);
+type EvaluateInput = OcspEvaluationInput & {
+    certificate: X509Certificate;
+    issuer: X509Certificate;
+    options: { ocsp?: OcspOptions };
+};
+const evaluateRevocationStatus = ({ certificate, issuer, options, ...input }: EvaluateInput) =>
+    new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus(input);
 const fetchStapledResponse = (certificate: X509Certificate, issuer: X509Certificate, options: OcspStaplingOptions) =>
-    new Ocsp(certificate, issuer).fetchStapledResponse(options);
+    new Ocsp(certificate, issuer, options).fetchStapledResponse(options);
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/ocsp/', import.meta.url));
 

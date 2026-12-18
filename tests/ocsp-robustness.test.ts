@@ -12,11 +12,15 @@ import type { OcspEvaluationInput } from '../src/cose/types';
 import { ValidationStatusCode } from '../src/manifest';
 import type { OcspOptions } from '../src/manifest/ValidationOptions';
 
-type EvaluateInput = OcspEvaluationInput & { certificate: X509Certificate; issuer: X509Certificate };
-const evaluateRevocationStatus = ({ certificate, issuer, ...input }: EvaluateInput) =>
-    new Ocsp(certificate, issuer).evaluateRevocationStatus(input);
+type EvaluateInput = OcspEvaluationInput & {
+    certificate: X509Certificate;
+    issuer: X509Certificate;
+    options: { ocsp?: OcspOptions };
+};
+const evaluateRevocationStatus = ({ certificate, issuer, options, ...input }: EvaluateInput) =>
+    new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus(input);
 const createOcspRequest = async (certificate: X509Certificate, issuer: X509Certificate) =>
-    new Uint8Array(await new Ocsp(certificate, issuer).createOcspRequest());
+    new Uint8Array(await new Ocsp(certificate, issuer, {}).createOcspRequest());
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/ocsp/', import.meta.url));
 const readPem = (name: string) => new X509Certificate(readFileSync(`${FIXTURES}${name}`, 'utf8'));
