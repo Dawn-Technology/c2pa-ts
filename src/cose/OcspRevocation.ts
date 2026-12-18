@@ -34,7 +34,7 @@ export class Ocsp {
         if (input.hasTimestamp && input.stapledResponses.length) {
             for (const response of input.stapledResponses) {
                 const code = await this.evaluateResponse(response, input, true);
-                if (code) return code;
+                if (code === ValidationStatusCode.SigningCredentialNotRevoked) return code;
             }
             return ValidationStatusCode.SigningCredentialOCSPRevoked;
         }
@@ -113,7 +113,7 @@ export class Ocsp {
         request: Uint8Array,
         signal: AbortSignal,
     ): Promise<Uint8Array> {
-        const encoded = encodeURIComponent(Buffer.from(request).toString('base64'));
+        const encoded = encodeURIComponent(BinaryHelper.bytesToBase64(request));
         if (encoded.length >= MAX_GET_REQUEST_LENGTH) return Ocsp.postOcspRequest(url, request, signal);
 
         const response = await fetch(`${url.replace(/\/$/, '')}/${encoded}`, {
@@ -151,14 +151,18 @@ export class Ocsp {
         input: OcspEvaluationInput,
         stapled: boolean,
     ): Promise<ValidationStatusCode | undefined> {
-        const basic = Ocsp.parseBasicResponse(der);
-        if (!basic) return undefined;
-        if (!(await this.verifyResponder(basic))) return undefined;
+        try {
+            const basic = Ocsp.parseBasicResponse(der);
+            if (!basic) return undefined;
+            if (!(await this.verifyResponder(basic))) return undefined;
 
-        const single = await this.findSingleResponse(basic);
-        if (!single) return undefined;
+            const single = await this.findSingleResponse(basic);
+            if (!single) return undefined;
 
-        return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
+            return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
+        } catch {
+            return undefined;
+        }
     }
 
     /** Decodes the response and its BasicOCSPResponse per RFC 6960 section 3 and 4.2.1, required by C2PA 15.9.1. */
