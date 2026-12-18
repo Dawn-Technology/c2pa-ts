@@ -634,13 +634,18 @@ export class Signature {
     ): Promise<ValidationStatusCode | undefined> {
         if (!this.certificate) return undefined;
 
-        const issuer =
-            [...this.chainCertificates, ...trustAnchors].find(candidate =>
-                Signature.keyIdsMatch(this.certificate!, candidate),
-            ) ??
-            [...this.chainCertificates, ...trustAnchors].find(
-                candidate => candidate.subject === this.certificate!.issuer,
-            );
+        const candidates = [...this.chainCertificates, ...trustAnchors].filter(
+            candidate =>
+                Signature.keyIdsMatch(this.certificate!, candidate) ||
+                candidate.subject === this.certificate!.issuer,
+        );
+        let issuer: X509Certificate | undefined;
+        for (const candidate of candidates) {
+            if (await Signature.verifySignature(this.certificate, candidate)) {
+                issuer = candidate;
+                break;
+            }
+        }
         if (!issuer) return undefined;
 
         return new Ocsp(this.certificate, issuer, validationOptions?.ocsp ?? {}).evaluateRevocationStatus({
