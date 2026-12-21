@@ -32,11 +32,21 @@ export class Ocsp {
      */
     async evaluateRevocationStatus(input: OcspEvaluationInput): Promise<ValidationStatusCode | undefined> {
         if (input.hasTimestamp && input.stapledResponses.length) {
+            let good = false;
             for (const response of input.stapledResponses) {
-                const code = await this.evaluateResponse(response, input, true);
-                if (code === ValidationStatusCode.SigningCredentialNotRevoked) return code;
+                if (await this.isRevokedAtSigning(response, input.attestedTime)) {
+                    return ValidationStatusCode.SigningCredentialOCSPRevoked;
+                }
+                if (
+                    (await this.evaluateResponse(response, input, true)) ===
+                    ValidationStatusCode.SigningCredentialNotRevoked
+                ) {
+                    good = true;
+                }
             }
-            return ValidationStatusCode.SigningCredentialOCSPRevoked;
+            return good ?
+                    ValidationStatusCode.SigningCredentialNotRevoked
+                :   ValidationStatusCode.SigningCredentialOCSPRevoked;
         }
 
         const url = this.ocspOptions?.responderUrl ?? this.getOcspUrl();
@@ -174,6 +184,25 @@ export class Ocsp {
             return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
         } catch {
             return undefined;
+        }
+    }
+
+    /** A verified staple that revokes the certificate at or before the attested time overrides any good response. */
+    private async isRevokedAtSigning(der: Uint8Array, attestedTime: Date): Promise<boolean> {
+        try {
+            const basic = Ocsp.parseBasicResponse(der);
+            if (!basic || !(await this.verifyResponder(basic))) return false;
+            const single = await this.findSingleResponse(basic);
+            if (!single) return false;
+            const status = Ocsp.parseCertStatus(single.certStatus as asn1js.BaseBlock);
+            return (
+                status.state === 'revoked' &&
+                status.reason !== REASON_REMOVE_FROM_CRL &&
+                status.revocationTime !== undefined &&
+                status.revocationTime <= attestedTime
+            );
+        } catch {
+            return false;
         }
     }
 
