@@ -17,6 +17,7 @@ import { Ocsp } from '../src/cose/OcspRevocation';
 import type { OcspEvaluationInput } from '../src/cose/types';
 import { ValidationStatusCode } from '../src/manifest';
 import type { OcspOptions } from '../src/manifest/ValidationOptions';
+import { FIXTURE_NOW, FIXTURE_THIS_UPDATE } from './ocsp-fixture-clock';
 
 type EvaluateInput = OcspEvaluationInput & {
     certificate: X509Certificate;
@@ -37,8 +38,8 @@ const intermediate = readPem('int.pem');
 const good = readPem('leaf-good.pem');
 const revoked = readPem('leaf-revoked.pem');
 const goodResponse = readDer('leaf-good.der');
-// Fixed inside the fixture window (thisUpdate is 2026-12-18T10:30:47Z) so the suite does not depend on the wall clock
-const NOW = new Date('2026-12-18T12:00:00Z');
+// Evaluation time one hour after the latest fixture response, see ocsp-fixture-clock.ts
+const NOW = FIXTURE_NOW;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function online(certificate: X509Certificate, issuer: X509Certificate, response: Uint8Array) {
@@ -172,7 +173,7 @@ describe('OCSP robustness: stapled responses', () => {
     it('accepts a stapled response when the time-stamp equals thisUpdate', async () => {
         // Time-stamps and OCSP times often have second precision, so equality must not count as revoked
         assert.equal(
-            await stapled(good, [goodResponse], new Date('2026-12-18T10:30:47Z')),
+            await stapled(good, [goodResponse], FIXTURE_THIS_UPDATE),
             ValidationStatusCode.SigningCredentialNotRevoked,
         );
     });

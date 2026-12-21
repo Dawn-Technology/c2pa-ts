@@ -7,6 +7,10 @@ import { Ocsp } from '../src/cose/OcspRevocation';
 import type { OcspEvaluationInput, OcspStaplingOptions } from '../src/cose/types';
 import { ValidationStatusCode } from '../src/manifest';
 import type { OcspOptions } from '../src/manifest/ValidationOptions';
+import { FIXTURE_NOW, FIXTURE_THIS_UPDATE } from './ocsp-fixture-clock';
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 type EvaluateInput = OcspEvaluationInput & {
     certificate: X509Certificate;
@@ -44,8 +48,7 @@ const responses = {
     delegatedNoDigitalSignature: readDer('delegated-no-digsig.der'),
 };
 
-// Fixed inside the fixture window (thisUpdate is 2026-12-18T10:30:47Z) so the suite does not depend on the wall clock
-const NOW = new Date('2026-12-18T12:00:00Z');
+const NOW = FIXTURE_NOW;
 const FAR_FUTURE = new Date('2100-01-01T00:00:00Z');
 
 /** Transport that answers with a fixed response and records the request */
@@ -118,7 +121,10 @@ describe('OCSP revocation: online responses', () => {
     });
 
     it('accepts a good status when the response has no nextUpdate', async () => {
-        assert.equal(await online(good, responses.noNextUpdate, NOW), ValidationStatusCode.SigningCredentialNotRevoked);
+        assert.equal(
+            await online(good, responses.noNextUpdate, new Date(FIXTURE_THIS_UPDATE.getTime() + HOUR_MS)),
+            ValidationStatusCode.SigningCredentialNotRevoked,
+        );
     });
 
     it('accepts a response signed by a delegated responder (byName)', async () => {
@@ -326,7 +332,7 @@ describe('OCSP revocation: fetching a response to staple', () => {
         const options = { transport: fixedTransport(responses.good).transport };
         const stapled = await new Ocsp(good, ca, options).fetchStapledResponse(
             options,
-            new Date('2026-12-18T09:00:00Z'),
+            new Date(FIXTURE_THIS_UPDATE.getTime() - HOUR_MS * 1.5),
         );
         assert.deepEqual(stapled, responses.good);
     });
@@ -370,7 +376,7 @@ describe('OCSP revocation: revoked after signing (online, time-stamped)', () => 
         const code = await evaluateRevocationStatus({
             certificate: good,
             issuer: ca,
-            attestedTime: new Date('2026-12-18T09:00:00Z'),
+            attestedTime: new Date(FIXTURE_THIS_UPDATE.getTime() - HOUR_MS * 1.5),
             hasTimestamp: true,
             validationTime: NOW,
             options: { ocsp: { checkOnline: true, transport: fixedTransport(responses.good).transport } },
@@ -382,18 +388,16 @@ describe('OCSP revocation: revoked after signing (online, time-stamped)', () => 
 
 // Pins the c2pa-rs window: a good status without nextUpdate is valid for 24 hours after producedAt.
 describe('OCSP revocation: c2pa-rs alignment (pinned)', () => {
-    const DAY_MS = 24 * 60 * 60 * 1000;
-
     it('treats a good status without nextUpdate as outside the window after 24 hours', async () => {
         assert.equal(
-            await online(good, responses.noNextUpdate, new Date('2026-12-20T00:00:00Z')),
+            await online(good, responses.noNextUpdate, new Date(FIXTURE_THIS_UPDATE.getTime() + 2 * DAY_MS)),
             ValidationStatusCode.SigningCredentialOCSPRevoked,
         );
     });
 
     it('reports a good status before thisUpdate as revoked', async () => {
         assert.equal(
-            await online(good, responses.good, new Date(NOW.getTime() - DAY_MS)),
+            await online(good, responses.good, new Date(FIXTURE_THIS_UPDATE.getTime() - HOUR_MS)),
             ValidationStatusCode.SigningCredentialOCSPRevoked,
         );
     });
