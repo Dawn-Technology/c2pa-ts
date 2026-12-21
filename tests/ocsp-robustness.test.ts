@@ -299,13 +299,22 @@ describe('OCSP robustness: critical extensions', () => {
         return { issuer, leaf, issuerKeys };
     }
 
-    /** Builds a signed "good" response for the leaf with the given extensions */
-    async function signedResponse(extensions: {
-        response?: pkijs.Extension[];
-        single?: pkijs.Extension[];
-    }): Promise<{ issuer: X509Certificate; leaf: X509Certificate; response: Uint8Array }> {
-        const { issuer, leaf, issuerKeys } = await createIssuerAndLeaf();
+    type Pki = Awaited<ReturnType<typeof createIssuerAndLeaf>>;
+
+    /** Builds a signed response for the leaf, good unless revokedAt is set, with the given extensions */
+    async function signedResponse(
+        extensions: { response?: pkijs.Extension[]; single?: pkijs.Extension[]; revokedAt?: Date },
+        pki?: Pki,
+    ): Promise<{ issuer: X509Certificate; leaf: X509Certificate; response: Uint8Array }> {
+        const { issuer, leaf, issuerKeys } = pki ?? (await createIssuerAndLeaf());
         const now = Date.now();
+        const certStatus =
+            extensions.revokedAt ?
+                new asn1js.Constructed({
+                    idBlock: { tagClass: 3, tagNumber: 1 },
+                    value: [new asn1js.GeneralizedTime({ valueDate: extensions.revokedAt })],
+                })
+            :   new asn1js.Primitive({ idBlock: { tagClass: 3, tagNumber: 0 } });
         const pkiIssuer = pkijs.Certificate.fromBER(issuer.rawData);
         const certID = new pkijs.CertID();
         await certID.createForCertificate(pkijs.Certificate.fromBER(leaf.rawData), {
@@ -319,7 +328,7 @@ describe('OCSP robustness: critical extensions', () => {
                 responses: [
                     new pkijs.SingleResponse({
                         certID,
-                        certStatus: new asn1js.Primitive({ idBlock: { tagClass: 3, tagNumber: 0 } }),
+                        certStatus,
                         thisUpdate: new Date(now - 3600 * 1000),
                         nextUpdate: new Date(now + DAY_MS),
                         singleExtensions: extensions.single,
@@ -367,6 +376,40 @@ describe('OCSP robustness: critical extensions', () => {
     it('rejects a signed response with an unsupported critical singleExtension', async () => {
         const { issuer, leaf, response } = await signedResponse({ single: [extension(true)] });
         assert.equal(await evaluate(leaf, issuer, response), ValidationStatusCode.SigningCredentialOCSPInaccessible);
+    });
+
+    describe('revocation override at signing', () => {
+        const attestedTime = new Date();
+        const revokedAt = new Date(attestedTime.getTime() - 1800 * 1000);
+
+        /** Staples a good response and a revoked response for the same certificate, so the override decides the outcome */
+        async function stapleWith(revoked: { single?: pkijs.Extension[] }) {
+            const pki = await createIssuerAndLeaf();
+            const good = await signedResponse({}, pki);
+            const revokedResponse = await signedResponse({ ...revoked, revokedAt }, pki);
+            return evaluateRevocationStatus({
+                certificate: pki.leaf,
+                issuer: pki.issuer,
+                attestedTime,
+                hasTimestamp: true,
+                options: {},
+                stapledResponses: [good.response, revokedResponse.response],
+            });
+        }
+
+        it('ignores a revoked response with an unsupported critical extension', async () => {
+            assert.equal(
+                await stapleWith({ single: [extension(true)] }),
+                ValidationStatusCode.SigningCredentialNotRevoked,
+            );
+        });
+
+        it('lets a revoked response with only non-critical extensions override a good staple', async () => {
+            assert.equal(
+                await stapleWith({ single: [extension(false)] }),
+                ValidationStatusCode.SigningCredentialOCSPRevoked,
+            );
+        });
     });
 });
 

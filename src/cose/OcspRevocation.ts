@@ -189,15 +189,7 @@ export class Ocsp {
 
             const single = await this.findSingleResponse(basic);
             if (!single) return undefined;
-            // This implementation processes no OCSP extensions, so a critical one requires rejecting the response (RFC 6960 4.2.1)
-            if (Ocsp.hasCriticalExtension(basic.tbsResponseData.responseExtensions)) return undefined;
-            if (Ocsp.hasCriticalExtension(single.singleExtensions)) return undefined;
-
-            if (
-                basic.tbsResponseData.responseExtensions?.some(extension => extension.critical) ||
-                single.singleExtensions?.some(extension => extension.critical)
-            )
-                return undefined;
+            if (Ocsp.hasCriticalExtensions(basic, single)) return undefined;
 
             const maxAgeMs = this.ocspOptions?.maxAgeMs ?? DEFAULT_OCSP_MAX_AGE_MS;
             return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled, maxAgeMs);
@@ -212,7 +204,7 @@ export class Ocsp {
             const basic = Ocsp.parseBasicResponse(der);
             if (!basic || !(await this.verifyResponder(basic))) return false;
             const single = await this.findSingleResponse(basic);
-            if (!single) return false;
+            if (!single || Ocsp.hasCriticalExtensions(basic, single)) return false;
             const status = Ocsp.parseCertStatus(single.certStatus as asn1js.BaseBlock);
             return (
                 status.state === 'revoked' &&
@@ -225,8 +217,10 @@ export class Ocsp {
         }
     }
 
-    private static hasCriticalExtension(extensions: pkijs.Extension[] | undefined): boolean {
-        return extensions?.some(extension => extension.critical) ?? false;
+    /** This implementation processes no OCSP extensions, so a critical one makes the response unusable (RFC 6960 4.2.1). */
+    private static hasCriticalExtensions(basic: pkijs.BasicOCSPResponse, single: pkijs.SingleResponse): boolean {
+        const extensions = [...(basic.tbsResponseData.responseExtensions ?? []), ...(single.singleExtensions ?? [])];
+        return extensions.some(extension => extension.critical);
     }
 
     /** Decodes the response and its BasicOCSPResponse per RFC 6960 section 3 and 4.2.1, required by C2PA 15.9.1. */
