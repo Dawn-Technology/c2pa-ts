@@ -346,6 +346,19 @@ describe('OCSP revocation: revoked after signing (online, time-stamped)', () => 
             ValidationStatusCode.SigningCredentialOCSPRevoked,
         );
     });
+
+    it('accepts a fresh good status when the attested time precedes thisUpdate', async () => {
+        const code = await evaluateRevocationStatus({
+            certificate: good,
+            issuer: ca,
+            attestedTime: new Date('2026-12-18T09:00:00Z'),
+            hasTimestamp: true,
+            validationTime: NOW,
+            options: { ocsp: { checkOnline: true, transport: fixedTransport(responses.good).transport } },
+            stapledResponses: [],
+        });
+        assert.equal(code, ValidationStatusCode.SigningCredentialNotRevoked);
+    });
 });
 
 // Pins the c2pa-rs window: a good status without nextUpdate is valid for 24 hours after producedAt.

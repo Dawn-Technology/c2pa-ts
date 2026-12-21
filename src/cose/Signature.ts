@@ -667,6 +667,7 @@ export class Signature {
         return new Ocsp(this.certificate, issuer, validationOptions?.ocsp ?? {}).evaluateRevocationStatus({
             attestedTime,
             hasTimestamp: this.validatedTimestamp !== undefined,
+            validationTime: new Date(),
             stapledResponses: this.ocspResponses,
         });
     }

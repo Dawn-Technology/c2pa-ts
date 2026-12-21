@@ -402,12 +402,10 @@ export class Ocsp {
         const status = Ocsp.parseCertStatus(single.certStatus as asn1js.BaseBlock);
         const removedFromCrl = status.state === 'revoked' && status.reason === REASON_REMOVE_FROM_CRL;
         const { attestedTime } = input;
-        // Without nextUpdate the window ends at producedAt (stapled) or producedAt plus maxAgeMs (online)
-        const upperBound = single.nextUpdate ?? (stapled ? producedAt : new Date(producedAt.getTime() + maxAgeMs));
-        const insideInterval =
-            attestedTime >= single.thisUpdate && (upperBound === undefined || attestedTime < upperBound);
 
         if (stapled) {
+            const insideInterval =
+                attestedTime >= single.thisUpdate && attestedTime < (single.nextUpdate ?? producedAt);
             const established =
                 (status.state === 'good' || removedFromCrl) && (attestedTime < single.thisUpdate || insideInterval);
             return established ?
@@ -416,17 +414,19 @@ export class Ocsp {
         }
 
         if (status.state === 'unknown') return ValidationStatusCode.SigningCredentialOCSPUnknown;
+
+        // Freshness is judged at validation time; attestedTime only orders the revocation against the signing time
+        const validationTime = input.validationTime ?? attestedTime;
+        const upperBound = single.nextUpdate ?? new Date(producedAt.getTime() + maxAgeMs);
+        const fresh = validationTime >= single.thisUpdate && validationTime < upperBound;
         if (status.state === 'good' || removedFromCrl) {
-            return insideInterval ?
+            return fresh ?
                     ValidationStatusCode.SigningCredentialNotRevoked
                 :   ValidationStatusCode.SigningCredentialOCSPRevoked;
         }
 
         const revokedAfterSigning =
-            input.hasTimestamp &&
-            insideInterval &&
-            status.revocationTime !== undefined &&
-            status.revocationTime > attestedTime;
+            input.hasTimestamp && fresh && status.revocationTime !== undefined && status.revocationTime > attestedTime;
         return revokedAfterSigning ?
                 ValidationStatusCode.SigningCredentialNotRevoked
             :   ValidationStatusCode.SigningCredentialOCSPRevoked;
