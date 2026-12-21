@@ -281,11 +281,11 @@ export class Signature {
         v2Payload: Uint8Array,
         sourceBox?: JUMBF.IBox,
         validationOptions?: CawgValidationOptions,
-    ): Promise<ValidationResult> {
-        this.validatedTimestamp = undefined;
+    ): Promise<{ result: ValidationResult; validatedTimestamp?: Date }> {
+        let validatedTimestamp: Date | undefined;
 
         const result = new ValidationResult();
-        if (!this.timestampTokens.length || !this.rawProtectedBucket) return result;
+        if (!this.timestampTokens.length || !this.rawProtectedBucket) return { result };
 
         // Validate single timestamp requirement per spec v2.1
         if (this.timestampTokens.length > 1) {
@@ -294,7 +294,7 @@ export class Signature {
                 sourceBox,
                 'Multiple timestamps are not allowed',
             );
-            return result;
+            return { result };
         }
 
         const timestampTrustAnchors =
@@ -364,7 +364,7 @@ export class Signature {
                     continue;
                 }
 
-                this.validatedTimestamp = tstInfo.genTime;
+                validatedTimestamp = tstInfo.genTime;
                 result.addInformational(trust, sourceBox);
 
                 // The trusted time must fall within the signing credential's validity period (spec 15.8)
@@ -385,7 +385,7 @@ export class Signature {
             }
         }
 
-        return result;
+        return { result, validatedTimestamp };
     }
 
     /** @internal */
@@ -589,13 +589,18 @@ export class Signature {
 
         const result = new ValidationResult();
 
-        result.merge(
-            await this.validateTimestamp(payload, CBORBox.encoder.encode(this.signature), sourceBox, validationOptions),
+        const timestampResult = await this.validateTimestamp(
+            payload,
+            CBORBox.encoder.encode(this.signature),
+            sourceBox,
+            validationOptions,
         );
+        result.merge(timestampResult.result);
+        this.validatedTimestamp = timestampResult.validatedTimestamp;
         if (result.statusEntries.some(e => e.code === ValidationStatusCode.ClaimSignatureOutsideValidity)) {
             return result;
         }
-        const timestamp = this.validatedTimestamp ?? new Date();
+        const timestamp = timestampResult.validatedTimestamp ?? new Date();
 
         // Parse trust anchors from options or fall back to global TrustList for backwards compatibility
         const trustAnchors =
@@ -611,7 +616,11 @@ export class Signature {
         else result.addError(code, sourceBox);
 
         if (code === ValidationStatusCode.SigningCredentialTrusted) {
-            const revocationCode = await this.validateRevocationStatus(trustAnchors, validationOptions);
+            const revocationCode = await this.validateRevocationStatus(
+                trustAnchors,
+                timestampResult.validatedTimestamp,
+                validationOptions,
+            );
             if (revocationCode) {
                 if (Signature.isInformationalRevocationCode(revocationCode)) {
                     result.addInformational(revocationCode, sourceBox);
@@ -645,18 +654,19 @@ export class Signature {
 
     private async validateRevocationStatus(
         trustAnchors: X509Certificate[],
+        validatedTimestamp: Date | undefined,
         validationOptions?: CawgValidationOptions,
     ): Promise<ValidationStatusCode | undefined> {
         if (!this.certificate) return undefined;
 
-        const attestedTime = this.validatedTimestamp ?? new Date();
+        const attestedTime = validatedTimestamp ?? new Date();
         const issuer = await this.findIssuer(
             this.certificate,
             [...this.chainCertificates, ...trustAnchors],
             attestedTime,
         );
         if (!issuer) {
-            if (this.validatedTimestamp !== undefined && this.ocspResponses.length) {
+            if (validatedTimestamp !== undefined && this.ocspResponses.length) {
                 return ValidationStatusCode.SigningCredentialOCSPRevoked;
             }
             return validationOptions?.ocsp?.checkOnline ?
@@ -666,7 +676,7 @@ export class Signature {
 
         return new Ocsp(this.certificate, issuer, validationOptions?.ocsp ?? {}).evaluateRevocationStatus({
             attestedTime,
-            hasTimestamp: this.validatedTimestamp !== undefined,
+            hasTimestamp: validatedTimestamp !== undefined,
             validationTime: new Date(),
             stapledResponses: this.ocspResponses,
         });
