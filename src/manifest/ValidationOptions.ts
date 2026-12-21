@@ -3,6 +3,9 @@ import { X509Certificate } from '@peculiar/x509';
 /** Default timeout for an online OCSP request in milliseconds. */
 export const DEFAULT_OCSP_TIMEOUT_MS = 5000;
 
+/** Default maximum age after producedAt of an OCSP response without nextUpdate. Based on c2pa-rs (24 hours). */
+export const DEFAULT_OCSP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Options for signature validation.
  *
@@ -43,6 +46,9 @@ export interface OcspOptions {
 
     /** Timeout for an online OCSP request in milliseconds. Default 5000. */
     timeoutMs?: number;
+
+    /** Maximum age after producedAt of a response without nextUpdate, in milliseconds. Default 24 hours, as in c2pa-rs. */
+    maxAgeMs?: number;
 }
 
 /**

@@ -10,7 +10,7 @@ import {
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
 import { CERT_ID_HASH_NAMES, Crypto, OID_OCSP_BASIC, resolveSignatureAlgorithm } from '../crypto';
-import { DEFAULT_OCSP_TIMEOUT_MS, OcspOptions, ValidationStatusCode } from '../manifest';
+import { DEFAULT_OCSP_MAX_AGE_MS, DEFAULT_OCSP_TIMEOUT_MS, OcspOptions, ValidationStatusCode } from '../manifest';
 import { BinaryHelper, CertificateHelper } from '../util';
 import { REASON_REMOVE_FROM_CRL } from './types';
 import type { CertStatus, OcspEvaluationInput, OcspStaplingOptions } from './types';
@@ -181,7 +181,8 @@ export class Ocsp {
             )
                 return undefined;
 
-            return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled);
+            const maxAgeMs = this.ocspOptions?.maxAgeMs ?? DEFAULT_OCSP_MAX_AGE_MS;
+            return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled, maxAgeMs);
         } catch {
             return undefined;
         }
@@ -378,12 +379,13 @@ export class Ocsp {
         producedAt: Date,
         input: OcspEvaluationInput,
         stapled: boolean,
+        maxAgeMs: number,
     ): ValidationStatusCode {
         const status = Ocsp.parseCertStatus(single.certStatus as asn1js.BaseBlock);
         const removedFromCrl = status.state === 'revoked' && status.reason === REASON_REMOVE_FROM_CRL;
         const { attestedTime } = input;
-        // Without nextUpdate, online windows are open-ended (RFC 6960 4.2.2); stapled windows end at producedAt (C2PA 15.9.1)
-        const upperBound = stapled ? (single.nextUpdate ?? producedAt) : single.nextUpdate;
+        // Without nextUpdate the window ends at producedAt (stapled) or producedAt plus maxAgeMs (online)
+        const upperBound = single.nextUpdate ?? (stapled ? producedAt : new Date(producedAt.getTime() + maxAgeMs));
         const insideInterval =
             attestedTime >= single.thisUpdate && (upperBound === undefined || attestedTime < upperBound);
 
