@@ -10,14 +10,38 @@ if [ ! -f work/ca.key ]; then
 fi
 cd work
 
+state=$(mktemp -d)
+loop_pids=""
+
 # openssl exits on a malformed request, so each responder is restarted in a loop.
+# Each loop records its current openssl PID so cleanup can stop exactly those processes.
 serve() {
+    name=$1
+    shift
     while true; do
-        openssl ocsp "$@" || true
+        openssl ocsp "$@" &
+        echo $! > "$state/$name.pid"
+        wait $! || true
     done
 }
 
-trap 'kill 0' EXIT INT TERM
-serve -index index.txt -port "${1:-2560}" -CA ca.pem -rsigner ca.pem -rkey ca.key -ndays 1 &
-serve -index int/index.txt -port 2561 -CA int.pem -rsigner int-ocsp.pem -rkey int-ocsp.key -ndays 1 &
+# Stop the loops first so none restarts openssl, then stop the openssl children they recorded.
+cleanup() {
+    trap - EXIT
+    for pid in $loop_pids; do
+        kill "$pid" 2>/dev/null || true
+    done
+    for f in "$state"/*.pid; do
+        [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null || true
+    done
+    rm -rf "$state"
+}
+
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+serve root -index index.txt -port "${1:-2560}" -CA ca.pem -rsigner ca.pem -rkey ca.key -ndays 1 &
+loop_pids="$loop_pids $!"
+serve intermediate -index int/index.txt -port 2561 -CA int.pem -rsigner int-ocsp.pem -rkey int-ocsp.key -ndays 1 &
+loop_pids="$loop_pids $!"
 wait
