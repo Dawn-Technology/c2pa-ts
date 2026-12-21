@@ -165,6 +165,18 @@ describe('OCSP revocation: online responses', () => {
         assert.equal(code, ValidationStatusCode.SigningCredentialOCSPInaccessible);
     });
 
+    it('rejects a non-http responder URL without contacting it', async () => {
+        const code = await evaluateRevocationStatus({
+            certificate: good,
+            issuer: ca,
+            attestedTime: NOW,
+            hasTimestamp: false,
+            options: { ocsp: { checkOnline: true, responderUrl: 'file:///etc/passwd' } },
+            stapledResponses: [],
+        });
+        assert.equal(code, ValidationStatusCode.SigningCredentialOCSPInaccessible);
+    });
+
     it('reports inaccessible when the transport returns garbage', async () => {
         assert.equal(
             await online(good, new Uint8Array([1, 2, 3])),

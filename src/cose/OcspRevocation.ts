@@ -116,6 +116,15 @@ export class Ocsp {
         return method === 'GET' ? Ocsp.getOcspRequest : Ocsp.postOcspRequest;
     }
 
+    /** The responder URL comes from the untrusted certificate AIA, so only http and https targets are allowed. */
+    private static httpUrl(url: string): URL {
+        const parsed = new URL(url);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            throw new Error(`Unsupported OCSP responder scheme: ${parsed.protocol}`);
+        }
+        return parsed;
+    }
+
     /** Sends the query over HTTP GET (RFC 6960 A.1.1), falling back to POST when the encoded request is too long. */
     private static async getOcspRequest(
         this: void,
@@ -127,11 +136,12 @@ export class Ocsp {
         if (encoded.length >= MAX_GET_REQUEST_LENGTH) return Ocsp.postOcspRequest(url, request, signal);
 
         // Append to the path only, so a '?' or '#' in the responder URL cannot move the request out of the path
-        const target = new URL(url);
+        const target = Ocsp.httpUrl(url);
         target.pathname = `${target.pathname.replace(/\/$/, '')}/${encoded}`;
         const response = await fetch(target, {
             method: 'GET',
             headers: { accept: 'application/ocsp-response' },
+            redirect: 'error',
             signal,
         });
         if (!response.ok) throw new Error(`OCSP responder returned HTTP ${response.status}`);
@@ -145,10 +155,11 @@ export class Ocsp {
         request: Uint8Array,
         signal: AbortSignal,
     ): Promise<Uint8Array> {
-        const response = await fetch(url, {
+        const response = await fetch(Ocsp.httpUrl(url), {
             method: 'POST',
             headers: { 'content-type': 'application/ocsp-request', accept: 'application/ocsp-response' },
             body: BinaryHelper.toArrayBuffer(request),
+            redirect: 'error',
             signal,
         });
         if (!response.ok) throw new Error(`OCSP responder returned HTTP ${response.status}`);

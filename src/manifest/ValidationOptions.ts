@@ -35,7 +35,7 @@ export interface OcspOptions {
     /** Query the OCSP responder of the signing certificate when no stapled response can be used. Default false. */
     checkOnline?: boolean;
 
-    /** Overrides the OCSP responder URL from the certificate's AuthorityInfoAccess extension */
+    /** Overrides the AuthorityInfoAccess responder URL. Only http(s) is used and redirects are refused. Private network addresses are not blocked. */
     responderUrl?: string;
 
     /** Sends an OCSP request and returns the DER encoded response. Defaults to `fetch`. */
