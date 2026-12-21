@@ -71,7 +71,7 @@ export class Ocsp {
      * Fetches the OCSP response for a signing certificate to staple per C2PA 10.3.2.6.
      * @throws Error when no responder is available or the response does not report the certificate as good
      */
-    async fetchStapledResponse(options: OcspStaplingOptions): Promise<Uint8Array> {
+    async fetchStapledResponse(options: OcspStaplingOptions, attestedTime: Date): Promise<Uint8Array> {
         const url = options.responderUrl ?? this.getOcspUrl();
         if (!url) throw new Error('Signing certificate has no OCSP responder URL');
 
@@ -84,8 +84,8 @@ export class Ocsp {
         );
 
         const input: OcspEvaluationInput = {
-            attestedTime: new Date(),
-            hasTimestamp: false,
+            attestedTime,
+            hasTimestamp: true,
             stapledResponses: [],
         };
         const code = await this.evaluateResponse(response, input, false);

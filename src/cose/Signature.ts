@@ -230,13 +230,6 @@ export class Signature {
         if (ocspStapling && !timestampProvider) throw new Error('OCSP stapling requires a timestamp provider');
 
         this.ocspResponses = [];
-        if (ocspStapling) {
-            const issuer = await this.findIssuer(this.certificate, this.chainCertificates, new Date());
-            if (!issuer) throw new Error('Issuer of the signing certificate is missing');
-            this.ocspResponses = [
-                await new Ocsp(this.certificate, issuer, ocspStapling).fetchStapledResponse(ocspStapling),
-            ];
-        }
 
         const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
         this.signature = await signer.sign(toBeSigned);
@@ -263,7 +256,24 @@ export class Signature {
                 status: timestampResponse.status,
                 response: timestampResponse.timeStampToken,
             });
+
+            if (ocspStapling) {
+                const signingTime = Signature.timestampGenTime(timestampResponse.timeStampToken);
+                const issuer = await this.findIssuer(this.certificate, this.chainCertificates, signingTime);
+                if (!issuer) throw new Error('Issuer of the signing certificate is missing');
+                this.ocspResponses = [
+                    await new Ocsp(this.certificate, issuer, ocspStapling).fetchStapledResponse(
+                        ocspStapling,
+                        signingTime,
+                    ),
+                ];
+            }
         }
+    }
+
+    private static timestampGenTime(token: pkijs.ContentInfo): Date {
+        const signedData = new pkijs.SignedData({ schema: token.content });
+        return pkijs.TSTInfo.fromBER(signedData.encapContentInfo.eContent!.getValue()).genTime;
     }
 
     private async validateTimestamp(

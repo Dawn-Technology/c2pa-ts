@@ -16,7 +16,7 @@ type EvaluateInput = OcspEvaluationInput & {
 const evaluateRevocationStatus = ({ certificate, issuer, options, ...input }: EvaluateInput) =>
     new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus(input);
 const fetchStapledResponse = (certificate: X509Certificate, issuer: X509Certificate, options: OcspStaplingOptions) =>
-    new Ocsp(certificate, issuer, options).fetchStapledResponse(options);
+    new Ocsp(certificate, issuer, options).fetchStapledResponse(options, new Date());
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/ocsp/', import.meta.url));
 
