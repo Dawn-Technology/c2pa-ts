@@ -86,13 +86,17 @@ export class Ocsp {
             AbortSignal.timeout(options.timeoutMs ?? DEFAULT_OCSP_TIMEOUT_MS),
         );
 
+        // The responder answers after attestedTime, so freshness is judged at fetch time
         const input: OcspEvaluationInput = {
             attestedTime,
+            validationTime: new Date(),
             hasTimestamp: true,
             stapledResponses: [],
         };
-        const code = await this.evaluateResponse(response, input, false);
-        if (code !== ValidationStatusCode.SigningCredentialNotRevoked) {
+        // The response must also pass the stapled rules it is validated with later, so a revocation after signing is rejected
+        const online = await this.evaluateResponse(response, input, false);
+        const stapledRules = await this.evaluateResponse(response, input, true);
+        if (online !== ValidationStatusCode.SigningCredentialNotRevoked || stapledRules !== online) {
             throw new Error('OCSP response does not report the signing certificate as good');
         }
         return response;

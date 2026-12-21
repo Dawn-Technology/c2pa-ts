@@ -320,6 +320,25 @@ describe('OCSP revocation: fetching a response to staple', () => {
             /has no OCSP responder URL|network down/,
         );
     });
+
+    it('accepts a good response generated after the attested time', async () => {
+        // thisUpdate is after the attested time, as when the responder answers after the time-stamp
+        const options = { transport: fixedTransport(responses.good).transport };
+        const stapled = await new Ocsp(good, ca, options).fetchStapledResponse(
+            options,
+            new Date('2026-12-18T09:00:00Z'),
+        );
+        assert.deepEqual(stapled, responses.good);
+    });
+
+    it('rejects a response revoked after the attested time, which the stapled rules reject', async () => {
+        const lateRevoked = readPem('leaf-revoked-late.pem');
+        const options = { transport: fixedTransport(responses.lateRevoked).transport };
+        await assert.rejects(
+            new Ocsp(lateRevoked, ca, options).fetchStapledResponse(options, NOW),
+            /does not report the signing certificate as good/,
+        );
+    });
 });
 
 describe('OCSP revocation: revoked after signing (online, time-stamped)', () => {
