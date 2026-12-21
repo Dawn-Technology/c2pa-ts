@@ -18,6 +18,9 @@ import type { CertStatus, OcspEvaluationInput, OcspStaplingOptions } from './typ
 /** RFC 6960 A.1.1: a GET request is only allowed when the complete encoded request stays below this size */
 const MAX_GET_REQUEST_LENGTH = 255;
 
+/** Certificate extensions this implementation processes: KeyUsage, BasicConstraints and ExtendedKeyUsage */
+const UNDERSTOOD_CERT_EXTENSIONS = new Set(['2.5.29.15', '2.5.29.19', '2.5.29.37']);
+
 /** OCSP revocation checks (C2PA 15.9) and response stapling (C2PA 10.3.2.6) for one certificate. */
 export class Ocsp {
     constructor(
@@ -267,6 +270,10 @@ export class Ocsp {
         issuer: X509Certificate,
         producedAt: Date,
     ): Promise<boolean> {
+        // RFC 5280 4.2: a certificate with an unrecognised critical extension must be rejected
+        if (cert.extensions.some(extension => extension.critical && !UNDERSTOOD_CERT_EXTENSIONS.has(extension.type))) {
+            return false;
+        }
         const eku = cert.getExtension(ExtendedKeyUsageExtension);
         if (eku?.usages.length !== 1 || eku.usages[0] !== ExtendedKeyUsage.ocspSigning) return false;
         if (cert.getExtension(BasicConstraintsExtension)?.ca) return false;
