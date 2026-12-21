@@ -184,6 +184,22 @@ describe('OCSP robustness: stapled responses', () => {
         );
     });
 
+    it('lets an authenticated revocation at signing override a good response in either order', async () => {
+        const goodForRevoked = readDer('leaf-revoked-good.der');
+        const revokedResponse = readDer('leaf-revoked.der');
+
+        // The good response alone must establish the status, so the override is what is tested
+        assert.equal(await stapled(revoked, [goodForRevoked]), ValidationStatusCode.SigningCredentialNotRevoked);
+        assert.equal(
+            await stapled(revoked, [goodForRevoked, revokedResponse]),
+            ValidationStatusCode.SigningCredentialOCSPRevoked,
+        );
+        assert.equal(
+            await stapled(revoked, [revokedResponse, goodForRevoked]),
+            ValidationStatusCode.SigningCredentialOCSPRevoked,
+        );
+    });
+
     it('rejects when no stapled response is present but the time-stamp is valid and a response was required', async () => {
         // hasTimestamp without stapled responses goes online, which is skipped by default
         assert.equal(await stapled(good, []), ValidationStatusCode.SigningCredentialOCSPSkipped);

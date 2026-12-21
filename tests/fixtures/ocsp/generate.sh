@@ -190,6 +190,11 @@ openssl ocsp -index index.txt -CA ca.pem -rsigner ca.pem -rkey ca.key -issuer ca
 openssl ocsp -index index.txt -CA ca.pem -rsigner ca.pem -rkey ca.key -issuer ca.pem \
     -cert leaf-good.pem -nonce -ndays 3650 -respout leaf-good-nonce.der
 
+# Good response for leaf-revoked (serial 1001) from a temporary index, so one certificate has a good and a revoked response
+awk -F'\t' 'BEGIN{OFS="\t"} $4=="1001"{$1="V"; $3=""} {print}' index.txt > index-good.txt
+openssl ocsp -index index-good.txt -CA ca.pem -rsigner ca.pem -rkey ca.key -issuer ca.pem \
+    -cert leaf-revoked.pem -no_nonce -ndays 3650 -respout leaf-revoked-good.der
+
 # Intermediate CA under the root, with its own CA database (int/). c2pa-rs only fetches OCSP when the issuer is in the chain.
 cat > int.cnf <<'EOF'
 [ ca ]
@@ -275,7 +280,7 @@ cp work/ca.pem work/leaf-good.pem work/leaf-revoked.pem work/leaf-removed.pem wo
 cp work/int.pem work/leaf-int-good.pem work/leaf-int-revoked.pem work/leaf-int-good.der work/leaf-int-revoked.der .
 cp work/leaf-good.der work/leaf-revoked.der work/leaf-removed.der work/leaf-unknown.der work/leaf-revoked-late.der work/rogue-signed.der .
 cp work/leaf-good-no-nextupdate.der work/delegated-good.der work/delegated-good-bykey.der work/delegated-expired.der work/delegated-ca.der .
-cp work/multi-revoked-good.der work/leaf-good-nonce.der work/delegated-extra-eku.der work/delegated-future.der work/delegated-no-digsig.der .
+cp work/multi-revoked-good.der work/leaf-good-nonce.der work/delegated-extra-eku.der work/delegated-future.der work/delegated-no-digsig.der work/leaf-revoked-good.der .
 # Test-only PKCS#8 keys, used by the stapling and ingredient tests
 openssl pkcs8 -topk8 -nocrypt -in work/leaf-good.key -out leaf-good.key
 openssl pkcs8 -topk8 -nocrypt -in work/leaf-revoked.key -out leaf-revoked.key
