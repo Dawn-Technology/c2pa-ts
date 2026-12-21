@@ -435,6 +435,7 @@ export class Signature {
             certificate.subjectPublicKeyInfo.algorithm.algorithmId,
             namedCurveOID,
             signerHashAlgorithm,
+            certificate.subjectPublicKeyInfo.algorithm.algorithmParams,
         );
         if (!algorithm || ('hash' in algorithm && algorithm.hash !== signerHashAlgorithm)) return false;
 

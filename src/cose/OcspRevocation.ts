@@ -319,6 +319,8 @@ export class Ocsp {
                 basic.signatureAlgorithm,
                 spki.algorithm.algorithmId,
                 namedCurveOID,
+                undefined,
+                spki.algorithm.algorithmParams,
             );
             if (!algorithm) return false;
 

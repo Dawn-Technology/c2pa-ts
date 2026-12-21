@@ -18,10 +18,10 @@ const OID_SHA256_WITH_RSA = '1.2.840.113549.1.1.11';
 const OID_SHA256 = '2.16.840.1.101.3.4.2.1';
 const OID_SHA384 = '2.16.840.1.101.3.4.2.2';
 
-/** RSASSA-PSS AlgorithmIdentifier with SHA-256 parameters, MGF1 over SHA-256, salt 32 and trailer 1, with overrides */
-function pssAlgorithm(overrides: Partial<RsaSaPssParams> = {}): AlgorithmIdentifier {
-    const hashAlgorithm = new AsnAlgorithmIdentifier({ algorithm: OID_SHA256 });
-    const params = new RsaSaPssParams({
+/** RSASSA-PSS-params over the given hash with MGF1 over the same hash, salt 32 and trailer 1, with overrides */
+function pssParams(overrides: Partial<RsaSaPssParams> = {}, hashOid = OID_SHA256): RsaSaPssParams {
+    const hashAlgorithm = new AsnAlgorithmIdentifier({ algorithm: hashOid });
+    return new RsaSaPssParams({
         hashAlgorithm,
         maskGenAlgorithm: new AsnAlgorithmIdentifier({
             algorithm: id_mgf1,
@@ -31,8 +31,18 @@ function pssAlgorithm(overrides: Partial<RsaSaPssParams> = {}): AlgorithmIdentif
         trailerField: 1,
         ...overrides,
     });
-    const algorithmParams = asn1js.fromBER(AsnConvert.serialize(params)).result;
-    return { algorithmId: id_RSASSA_PSS, algorithmParams } as AlgorithmIdentifier;
+}
+
+function encodedPssParams(params: RsaSaPssParams) {
+    return asn1js.fromBER(AsnConvert.serialize(params)).result;
+}
+
+/** RSASSA-PSS AlgorithmIdentifier with SHA-256 parameters, with overrides */
+function pssAlgorithm(overrides: Partial<RsaSaPssParams> = {}): AlgorithmIdentifier {
+    return {
+        algorithmId: id_RSASSA_PSS,
+        algorithmParams: encodedPssParams(pssParams(overrides)),
+    } as AlgorithmIdentifier;
 }
 
 describe('resolveSignatureAlgorithm', () => {
@@ -105,5 +115,55 @@ describe('resolveSignatureAlgorithm', () => {
     it('uses the declared ECDSA signature OID on a matching EC key', () => {
         const algorithm = resolveSignatureAlgorithm(alg(OID_ECDSAwithSHA256), OID_ECPublicKey, OID_SECP256r1);
         expect(algorithm).toEqual({ name: 'ECDSA', hash: 'SHA-256', namedCurve: 'P-256' });
+    });
+});
+
+describe('resolveSignatureAlgorithm with RSASSA-PSS key parameters', () => {
+    const keyParams = (overrides: Partial<RsaSaPssParams> = {}, hashOid = OID_SHA256) =>
+        encodedPssParams(pssParams(overrides, hashOid));
+
+    it('accepts a signature that matches the key parameters', () => {
+        const algorithm = resolveSignatureAlgorithm(pssAlgorithm(), id_RSASSA_PSS, undefined, undefined, keyParams());
+        expect(algorithm).toEqual({ name: 'RSA-PSS', hash: 'SHA-256', saltLength: 32 });
+    });
+
+    it('accepts a signature salt at least as long as the key salt', () => {
+        const algorithm = resolveSignatureAlgorithm(
+            pssAlgorithm(),
+            id_RSASSA_PSS,
+            undefined,
+            undefined,
+            keyParams({ saltLength: 20 }),
+        );
+        expect(algorithm).toEqual({ name: 'RSA-PSS', hash: 'SHA-256', saltLength: 32 });
+    });
+
+    it('rejects a signature hash that differs from the key hash', () => {
+        expect(
+            resolveSignatureAlgorithm(pssAlgorithm(), id_RSASSA_PSS, undefined, undefined, keyParams({}, OID_SHA384)),
+        ).toBeUndefined();
+    });
+
+    it('rejects a signature salt shorter than the key salt', () => {
+        expect(
+            resolveSignatureAlgorithm(
+                pssAlgorithm({ saltLength: 20 }),
+                id_RSASSA_PSS,
+                undefined,
+                undefined,
+                keyParams({ saltLength: 32 }),
+            ),
+        ).toBeUndefined();
+    });
+
+    it('ignores key parameters on an rsaEncryption key', () => {
+        const algorithm = resolveSignatureAlgorithm(
+            pssAlgorithm({ saltLength: 20 }),
+            OID_RSAEncryption,
+            undefined,
+            undefined,
+            keyParams({ saltLength: 32 }),
+        );
+        expect(algorithm).toEqual({ name: 'RSA-PSS', hash: 'SHA-256', saltLength: 20 });
     });
 });
