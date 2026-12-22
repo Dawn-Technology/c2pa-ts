@@ -293,6 +293,9 @@ export class Ocsp {
             return false;
         }
         if (producedAt < cert.notBefore || producedAt > cert.notAfter) return false;
+        const responderIssuer = CertificateHelper.toPkiCertificate(cert).issuer;
+        const issuerSubject = CertificateHelper.toPkiCertificate(issuer).subject;
+        if (!responderIssuer.isEqual(issuerSubject)) return false;
         return cert.verify({ publicKey: issuer.publicKey, signatureOnly: true });
     }
 
