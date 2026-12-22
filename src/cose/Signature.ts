@@ -693,9 +693,13 @@ export class Signature {
         candidates: X509Certificate[],
         attestedTime: Date,
     ): Promise<X509Certificate | undefined> {
+        const issuerName = pkijs.Certificate.fromBER(certificate.rawData).issuer;
+        const issuers = candidates.filter(candidate =>
+            issuerName.isEqual(pkijs.Certificate.fromBER(candidate.rawData).subject),
+        );
         const orderedCandidates = [
-            ...candidates.filter(candidate => Signature.keyIdsMatch(certificate, candidate)),
-            ...candidates.filter(candidate => candidate.subject === certificate.issuer),
+            ...issuers.filter(candidate => Signature.keyIdsMatch(certificate, candidate)),
+            ...issuers.filter(candidate => !Signature.keyIdsMatch(certificate, candidate)),
         ];
         for (const candidate of orderedCandidates) {
             if (await this.validateChainCertificate(certificate, candidate, attestedTime, 0)) return candidate;
