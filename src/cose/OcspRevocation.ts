@@ -24,6 +24,9 @@ import type { CertStatus, OcspEvaluationInput, OcspStaplingOptions } from './typ
 /** RFC 6960 A.1.1: a GET request is only allowed when the complete encoded request stays below this size */
 const MAX_GET_REQUEST_LENGTH = 255;
 
+/** Upper bound for an OCSP response body; larger bodies are rejected while streaming */
+const MAX_OCSP_RESPONSE_BYTES = 1024 * 1024;
+
 /** Certificate extensions this implementation processes: KeyUsage, BasicConstraints and ExtendedKeyUsage */
 const UNDERSTOOD_CERT_EXTENSIONS = new Set(['2.5.29.15', '2.5.29.19', '2.5.29.37']);
 
@@ -159,7 +162,39 @@ export class Ocsp {
             signal,
         });
         if (!response.ok) throw new Error(`OCSP responder returned HTTP ${response.status}`);
-        return new Uint8Array(await response.arrayBuffer());
+        return Ocsp.readBounded(response);
+    }
+
+    /** Reads the body incrementally and cancels the stream as soon as the size limit is exceeded. */
+    private static async readBounded(this: void, response: Response): Promise<Uint8Array> {
+        const tooLarge = () => new Error(`OCSP response exceeds ${MAX_OCSP_RESPONSE_BYTES} bytes`);
+        const declared = Number(response.headers.get('content-length'));
+        if (declared > MAX_OCSP_RESPONSE_BYTES) {
+            await response.body?.cancel();
+            throw tooLarge();
+        }
+        if (!response.body) return new Uint8Array(0);
+
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.length;
+            if (total > MAX_OCSP_RESPONSE_BYTES) {
+                await reader.cancel();
+                throw tooLarge();
+            }
+            chunks.push(value);
+        }
+        const result = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+            result.set(chunk, offset);
+            offset += chunk.length;
+        }
+        return result;
     }
 
     /** Sends the query over HTTP POST to the responder (C2PA 15.9.2, RFC 6960 Appendix A.1). */
@@ -177,7 +212,7 @@ export class Ocsp {
             signal,
         });
         if (!response.ok) throw new Error(`OCSP responder returned HTTP ${response.status}`);
-        return new Uint8Array(await response.arrayBuffer());
+        return Ocsp.readBounded(response);
     }
 
     /**

@@ -544,6 +544,42 @@ describe('OCSP robustness: default HTTP transport', () => {
         );
     });
 
+    for (const method of ['POST', 'GET'] as const) {
+        it(`reports inaccessible when a ${method} response exceeds the size limit`, async () => {
+            await withResponder(
+                () => ({ status: 200, body: new Uint8Array(2 * 1024 * 1024) }),
+                async url => {
+                    assert.equal(await query(url, { method }), ValidationStatusCode.SigningCredentialOCSPInaccessible);
+                },
+            );
+        });
+    }
+
+    it('stops reading a chunked response without Content-Length once the size limit is exceeded', async () => {
+        let aborted = false;
+        const server = createServer((_request, response) => {
+            response.on('close', () => {
+                aborted = !response.writableFinished;
+            });
+            response.writeHead(200, { 'content-type': 'application/ocsp-response' });
+            const chunk = Buffer.alloc(64 * 1024);
+            const timer = setInterval(() => {
+                if (response.destroyed) clearInterval(timer);
+                else response.write(chunk);
+            }, 1);
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+        try {
+            const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/ocsp`;
+            assert.equal(await query(url), ValidationStatusCode.SigningCredentialOCSPInaccessible);
+            await new Promise(resolve => setTimeout(resolve, 50));
+            assert.ok(aborted, 'the client should cancel the stream');
+        } finally {
+            server.closeAllConnections();
+            await new Promise(resolve => server.close(resolve));
+        }
+    });
+
     it('reports inaccessible when the responder returns something that is not an OCSP response', async () => {
         await withResponder(
             () => ({ status: 200, body: new TextEncoder().encode('<html>not found</html>') }),
