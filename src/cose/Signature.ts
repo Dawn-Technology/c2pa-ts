@@ -617,7 +617,7 @@ export class Signature {
         else result.addError(code, sourceBox);
 
         // Verified first so an invalid signature never triggers an online OCSP request
-        let signatureValid = false;
+        let signatureValid: boolean;
         try {
             const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
             signatureValid = await Crypto.verifySignature(
