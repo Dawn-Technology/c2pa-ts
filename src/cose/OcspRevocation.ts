@@ -285,7 +285,13 @@ export class Ocsp {
         if (cert.getExtension(BasicConstraintsExtension)?.ca) return false;
         // The responder signs the response, so its KeyUsage must allow digitalSignature (RFC 6960 4.2.2.2)
         const keyUsages = cert.getExtension(KeyUsagesExtension);
-        if (!keyUsages || !(keyUsages.usages & KeyUsageFlags.digitalSignature)) return false;
+        if (
+            !keyUsages ||
+            !(keyUsages.usages & KeyUsageFlags.digitalSignature) ||
+            (keyUsages.usages & KeyUsageFlags.keyCertSign)
+        ) {
+            return false;
+        }
         if (producedAt < cert.notBefore || producedAt > cert.notAfter) return false;
         return cert.verify({ publicKey: issuer.publicKey, signatureOnly: true });
     }
