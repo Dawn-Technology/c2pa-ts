@@ -616,7 +616,21 @@ export class Signature {
         if (code === ValidationStatusCode.SigningCredentialTrusted) result.addInformational(code, sourceBox);
         else result.addError(code, sourceBox);
 
-        if (code === ValidationStatusCode.SigningCredentialTrusted) {
+        // Verified first so an invalid signature never triggers an online OCSP request
+        let signatureValid = false;
+        try {
+            const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
+            signatureValid = await Crypto.verifySignature(
+                toBeSigned,
+                this.signature,
+                new Uint8Array(this.certificate.publicKey.rawData),
+                Algorithms.getCryptoAlgorithm(this.algorithm, this.certificate)!,
+            );
+        } catch {
+            signatureValid = false;
+        }
+
+        if (code === ValidationStatusCode.SigningCredentialTrusted && signatureValid) {
             const revocationCode = await this.validateRevocationStatus(
                 trustAnchors,
                 timestampResult.validatedTimestamp,
@@ -631,24 +645,8 @@ export class Signature {
             }
         }
 
-        try {
-            const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
-
-            if (
-                await Crypto.verifySignature(
-                    toBeSigned,
-                    this.signature,
-                    new Uint8Array(this.certificate.publicKey.rawData),
-                    Algorithms.getCryptoAlgorithm(this.algorithm, this.certificate)!,
-                )
-            ) {
-                result.addInformational(ValidationStatusCode.ClaimSignatureValidated, sourceBox);
-            } else {
-                result.addError(ValidationStatusCode.ClaimSignatureMismatch, sourceBox);
-            }
-        } catch {
-            result.addError(ValidationStatusCode.ClaimSignatureMismatch, sourceBox);
-        }
+        if (signatureValid) result.addInformational(ValidationStatusCode.ClaimSignatureValidated, sourceBox);
+        else result.addError(ValidationStatusCode.ClaimSignatureMismatch, sourceBox);
 
         return result;
     }

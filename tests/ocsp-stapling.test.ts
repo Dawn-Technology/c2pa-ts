@@ -103,6 +103,25 @@ describe('OCSP stapling: signing round trip', () => {
         assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.SigningCredentialOCSPInaccessible));
     });
 
+    it('does not contact the responder when the signature is invalid', async () => {
+        const { signature, signer, timestampProvider } = await createSignature();
+        await signature.sign(signer, payload, timestampProvider);
+
+        let calls = 0;
+        const result = await signature.validate(new Uint8Array([9, 9, 9]), undefined, {
+            trustAnchors: [ca],
+            ocsp: {
+                checkOnline: true,
+                transport: async () => {
+                    calls++;
+                    return stapled;
+                },
+            },
+        });
+        assert.equal(calls, 0);
+        assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.ClaimSignatureMismatch));
+    });
+
     it('embeds the stapled response in rVals and validates it as not revoked', async () => {
         const { signature, signer, timestampProvider } = await createSignature();
 
