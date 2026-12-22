@@ -19,13 +19,17 @@ import { ValidationStatusCode } from '../src/manifest';
 import type { OcspOptions } from '../src/manifest/ValidationOptions';
 import { FIXTURE_NOW, FIXTURE_THIS_UPDATE } from './ocsp-fixture-clock';
 
-type EvaluateInput = OcspEvaluationInput & {
+type EvaluateInput = Omit<OcspEvaluationInput, 'validationTime'> & {
+    validationTime?: Date;
     certificate: X509Certificate;
     issuer: X509Certificate;
     options: { ocsp?: OcspOptions };
 };
 const evaluateRevocationStatus = ({ certificate, issuer, options, ...input }: EvaluateInput) =>
-    new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus(input);
+    new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus({
+        ...input,
+        validationTime: input.validationTime ?? input.attestedTime,
+    });
 const createOcspRequest = async (certificate: X509Certificate, issuer: X509Certificate) =>
     new Uint8Array(await new Ocsp(certificate, issuer, {}).createOcspRequest());
 

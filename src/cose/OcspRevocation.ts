@@ -10,7 +10,13 @@ import {
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
 import { CERT_ID_HASH_NAMES, Crypto, OID_OCSP_BASIC, resolveSignatureAlgorithm } from '../crypto';
-import { DEFAULT_OCSP_MAX_AGE_MS, DEFAULT_OCSP_TIMEOUT_MS, OcspOptions, ValidationStatusCode } from '../manifest';
+import {
+    DEFAULT_OCSP_CLOCK_SKEW_MS,
+    DEFAULT_OCSP_MAX_AGE_MS,
+    DEFAULT_OCSP_TIMEOUT_MS,
+    OcspOptions,
+    ValidationStatusCode,
+} from '../manifest';
 import { BinaryHelper, CertificateHelper } from '../util';
 import { REASON_REMOVE_FROM_CRL } from './types';
 import type { CertStatus, OcspEvaluationInput, OcspStaplingOptions } from './types';
@@ -78,6 +84,7 @@ export class Ocsp {
         const url = options.responderUrl ?? this.getOcspUrl();
         if (!url) throw new Error('Signing certificate has no OCSP responder URL');
 
+        const validationTime = new Date();
         const request = await this.createOcspRequest();
         const transport = options.transport ?? Ocsp.defaultTransport(options.method);
         const response = await transport(
@@ -86,10 +93,10 @@ export class Ocsp {
             AbortSignal.timeout(options.timeoutMs ?? DEFAULT_OCSP_TIMEOUT_MS),
         );
 
-        // The responder answers after attestedTime, so freshness is judged at fetch time
+        // The responder answers after attestedTime, so freshness is judged at fetch time, not at attestedTime
         const input: OcspEvaluationInput = {
             attestedTime,
-            validationTime: new Date(),
+            validationTime,
             hasTimestamp: true,
             stapledResponses: [],
         };
@@ -192,7 +199,8 @@ export class Ocsp {
             if (Ocsp.hasCriticalExtensions(basic, single)) return undefined;
 
             const maxAgeMs = this.ocspOptions?.maxAgeMs ?? DEFAULT_OCSP_MAX_AGE_MS;
-            return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled, maxAgeMs);
+            const skewMs = this.ocspOptions?.clockSkewMs ?? DEFAULT_OCSP_CLOCK_SKEW_MS;
+            return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled, maxAgeMs, skewMs);
         } catch {
             return undefined;
         }
@@ -398,6 +406,7 @@ export class Ocsp {
         input: OcspEvaluationInput,
         stapled: boolean,
         maxAgeMs: number,
+        skewMs: number,
     ): ValidationStatusCode {
         const status = Ocsp.parseCertStatus(single.certStatus as asn1js.BaseBlock);
         const removedFromCrl = status.state === 'revoked' && status.reason === REASON_REMOVE_FROM_CRL;
@@ -415,10 +424,12 @@ export class Ocsp {
 
         if (status.state === 'unknown') return ValidationStatusCode.SigningCredentialOCSPUnknown;
 
-        // Freshness is judged at validation time; attestedTime only orders the revocation against the signing time
-        const validationTime = input.validationTime ?? attestedTime;
-        const upperBound = single.nextUpdate ?? new Date(producedAt.getTime() + maxAgeMs);
-        const fresh = validationTime >= single.thisUpdate && validationTime < upperBound;
+        // Freshness is judged at validation time with a clock-skew tolerance; attestedTime only orders the revocation
+        // against the signing time. Unlike c2pa-rs, which compares strictly, a thisUpdate slightly ahead is tolerated.
+        const { validationTime } = input;
+        const upperBound = (single.nextUpdate ?? new Date(producedAt.getTime() + maxAgeMs)).getTime() + skewMs;
+        const fresh =
+            validationTime.getTime() >= single.thisUpdate.getTime() - skewMs && validationTime.getTime() < upperBound;
         if (status.state === 'good' || removedFromCrl) {
             return fresh ?
                     ValidationStatusCode.SigningCredentialNotRevoked

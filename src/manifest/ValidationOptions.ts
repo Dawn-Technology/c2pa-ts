@@ -7,6 +7,13 @@ export const DEFAULT_OCSP_TIMEOUT_MS = 5000;
 export const DEFAULT_OCSP_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * Default tolerance for clock differences between this validator and an OCSP responder, in milliseconds (5 minutes).
+ * c2pa-rs applies none (it requires `now >= thisUpdate` strictly, sdk/src/crypto/ocsp/mod.rs), so a response from a
+ * responder whose clock runs slightly ahead is rejected there. The tolerance is applied to the online freshness window only.
+ */
+export const DEFAULT_OCSP_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/**
  * Options for signature validation.
  *
  * Trust anchors are resolved independently per option: an option that is not provided falls back to the global
@@ -49,6 +56,9 @@ export interface OcspOptions {
 
     /** Maximum age after producedAt of a response without nextUpdate, in milliseconds. Default 24 hours, as in c2pa-rs. */
     maxAgeMs?: number;
+
+    /** Tolerated clock difference between validator and responder when checking online freshness, in milliseconds. Default 5 minutes. c2pa-rs has no tolerance. */
+    clockSkewMs?: number;
 }
 
 /**

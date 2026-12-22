@@ -12,13 +12,17 @@ import { FIXTURE_NOW, FIXTURE_THIS_UPDATE } from './ocsp-fixture-clock';
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-type EvaluateInput = OcspEvaluationInput & {
+type EvaluateInput = Omit<OcspEvaluationInput, 'validationTime'> & {
+    validationTime?: Date;
     certificate: X509Certificate;
     issuer: X509Certificate;
     options: { ocsp?: OcspOptions };
 };
 const evaluateRevocationStatus = ({ certificate, issuer, options, ...input }: EvaluateInput) =>
-    new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus(input);
+    new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus({
+        ...input,
+        validationTime: input.validationTime ?? input.attestedTime,
+    });
 const fetchStapledResponse = (certificate: X509Certificate, issuer: X509Certificate, options: OcspStaplingOptions) =>
     new Ocsp(certificate, issuer, options).fetchStapledResponse(options, new Date());
 
@@ -383,6 +387,49 @@ describe('OCSP revocation: revoked after signing (online, time-stamped)', () => 
             stapledResponses: [],
         });
         assert.equal(code, ValidationStatusCode.SigningCredentialNotRevoked);
+    });
+});
+
+describe('OCSP revocation: freshness at validation time with clock skew', () => {
+    const freshAt = (validationTime: Date, attestedTime: Date = NOW, clockSkewMs?: number) =>
+        evaluateRevocationStatus({
+            certificate: good,
+            issuer: ca,
+            attestedTime,
+            hasTimestamp: true,
+            validationTime,
+            options: { ocsp: { checkOnline: true, clockSkewMs, transport: fixedTransport(responses.good).transport } },
+            stapledResponses: [],
+        });
+    const MINUTE_MS = 60 * 1000;
+
+    it('accepts a thisUpdate slightly after validation time (responder clock ahead)', async () => {
+        assert.equal(
+            await freshAt(new Date(FIXTURE_THIS_UPDATE.getTime() - MINUTE_MS)),
+            ValidationStatusCode.SigningCredentialNotRevoked,
+        );
+    });
+
+    it('rejects a thisUpdate beyond the clock skew tolerance', async () => {
+        assert.equal(
+            await freshAt(new Date(FIXTURE_THIS_UPDATE.getTime() - 10 * MINUTE_MS)),
+            ValidationStatusCode.SigningCredentialOCSPRevoked,
+        );
+    });
+
+    it('honours a custom clock skew tolerance', async () => {
+        const validationTime = new Date(FIXTURE_THIS_UPDATE.getTime() - 10 * MINUTE_MS);
+        assert.equal(
+            await freshAt(validationTime, NOW, 15 * MINUTE_MS),
+            ValidationStatusCode.SigningCredentialNotRevoked,
+        );
+    });
+
+    it('does not judge freshness by the signing time', async () => {
+        assert.equal(
+            await freshAt(NOW, new Date(FIXTURE_THIS_UPDATE.getTime() - 30 * DAY_MS)),
+            ValidationStatusCode.SigningCredentialNotRevoked,
+        );
     });
 });
 

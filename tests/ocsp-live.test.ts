@@ -19,13 +19,17 @@ import { loadTestCertificate } from './utils/testCertificates';
  *   OCSP_LIVE_URL=http://127.0.0.1:2560/ocsp OCSP_LIVE_INT_URL=http://127.0.0.1:2561/ocsp bun test tests/ocsp-live.test.ts
  * Without these variables the live suites are skipped.
  */
-type EvaluateInput = OcspEvaluationInput & {
+type EvaluateInput = Omit<OcspEvaluationInput, 'validationTime'> & {
+    validationTime?: Date;
     certificate: X509Certificate;
     issuer: X509Certificate;
     options: { ocsp?: OcspOptions };
 };
 const evaluateRevocationStatus = ({ certificate, issuer, options, ...input }: EvaluateInput) =>
-    new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus(input);
+    new Ocsp(certificate, issuer, options.ocsp ?? {}).evaluateRevocationStatus({
+        ...input,
+        validationTime: input.validationTime ?? input.attestedTime,
+    });
 
 const LIVE_URL = process.env.OCSP_LIVE_URL;
 const LIVE_INT_URL = process.env.OCSP_LIVE_INT_URL;
