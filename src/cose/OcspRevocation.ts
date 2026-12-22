@@ -233,8 +233,8 @@ export class Ocsp {
             if (!single) return undefined;
             if (Ocsp.hasCriticalExtensions(basic, single)) return undefined;
 
-            const maxAgeMs = this.ocspOptions?.maxAgeMs ?? DEFAULT_OCSP_MAX_AGE_MS;
-            const skewMs = this.ocspOptions?.clockSkewMs ?? DEFAULT_OCSP_CLOCK_SKEW_MS;
+            const maxAgeMs: number = this.ocspOptions?.maxAgeMs ?? DEFAULT_OCSP_MAX_AGE_MS;
+            const skewMs: number = this.ocspOptions?.clockSkewMs ?? DEFAULT_OCSP_CLOCK_SKEW_MS;
             return Ocsp.decideStatus(single, basic.tbsResponseData.producedAt, input, stapled, maxAgeMs, skewMs);
         } catch {
             return undefined;
