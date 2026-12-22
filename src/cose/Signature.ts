@@ -13,18 +13,21 @@ import {
 import * as asn1js from 'asn1js';
 import * as pkijs from 'pkijs';
 import { Crypto } from '../crypto';
+import { resolveSignatureAlgorithm } from '../crypto/SignatureAlgorithm';
 import * as JUMBF from '../jumbf';
 import { CBORBox } from '../jumbf';
 import { CawgValidationOptions, ValidationError, ValidationResult, ValidationStatusCode } from '../manifest';
 import { Timestamp, TimestampProvider } from '../rfc3161';
 import { BinaryHelper, MalformedContentError } from '../util';
 import { Algorithms, CoseAlgorithm } from './Algorithms';
+import { Ocsp } from './OcspRevocation';
 import { Signer } from './Signer';
 import { SigStructure } from './SigStructure';
 import { TrustList } from './TrustList';
 import {
     AdditionalEKU,
     CoseSignature,
+    OcspStaplingOptions,
     ProtectedBucket,
     TimestampToken,
     TimestampVersion,
@@ -40,6 +43,8 @@ export class Signature {
     public signature?: Uint8Array;
     public timestampTokens: TimestampToken[] = [];
     public paddingLength = 0;
+    /** DER encoded OCSP responses stapled in the rVals header */
+    public ocspResponses: Uint8Array[] = [];
 
     private validatedTimestamp: Date | undefined;
 
@@ -111,6 +116,11 @@ export class Signature {
         }
 
         signature.signature = rawContent[3];
+        const ocspVals = unprotectedBucket.rVals?.ocspVals ?? [];
+        if (!Array.isArray(ocspVals) || !ocspVals.every(value => value instanceof Uint8Array)) {
+            throw new MalformedContentError('Malformed OCSP responses');
+        }
+        signature.ocspResponses = ocspVals;
 
         signature.timestampTokens.push(
             ...Signature.readTimestamps(protectedBucket.sigTst ?? unprotectedBucket.sigTst, TimestampVersion.V1),
@@ -170,6 +180,7 @@ export class Signature {
 
         // Build the unprotected bucket containing padding and timestamps
         const unprotectedBucket: UnprotectedBucket = { pad: new Uint8Array(this.paddingLength) };
+        if (this.ocspResponses.length) unprotectedBucket.rVals = { ocspVals: this.ocspResponses };
 
         const timestampTokensV1 = this.timestampTokens.filter(token => token.version === TimestampVersion.V1);
         if (timestampTokensV1.length) {
@@ -202,16 +213,23 @@ export class Signature {
      * @param signer – Signer implementation providing the signature
      * @param payload - Data to be signed
      * @param timestampProvider - Optional provider for RFC3161 timestamp
-     * @throws Error if protected bucket, algorithm or certificate is missing, or if a timestamp provider is given but does not grant a timestamp
+     * @param ocspStapling - Optional options to fetch an OCSP response and staple it in the rVals header; requires a timestamp provider
+     * @throws Error if protected bucket, algorithm or certificate is missing, if stapling is requested without a timestamp provider, or if a timestamp provider is given but does not grant a timestamp
      */
     public async sign(
         signer: Signer,
         payload: Uint8Array,
         timestampProvider?: TimestampProvider,
         timestampVersion: TimestampVersion = TimestampVersion.V2,
+        ocspStapling?: OcspStaplingOptions,
     ): Promise<void> {
         if (!this.rawProtectedBucket) throw new Error('Signature is missing protected bucket');
         if (!this.algorithm || !this.certificate) throw new Error('Signature is missing algorithm');
+
+        // C2PA 10.3.2.6: stapled revocation information requires a trusted time-stamp
+        if (ocspStapling && !timestampProvider) throw new Error('OCSP stapling requires a timestamp provider');
+
+        this.ocspResponses = [];
 
         const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
         this.signature = await signer.sign(toBeSigned);
@@ -238,7 +256,24 @@ export class Signature {
                 status: timestampResponse.status,
                 response: timestampResponse.timeStampToken,
             });
+
+            if (ocspStapling) {
+                const signingTime = Signature.timestampGenTime(timestampResponse.timeStampToken);
+                const issuer = await this.findIssuer(this.certificate, this.chainCertificates, signingTime);
+                if (!issuer) throw new Error('Issuer of the signing certificate is missing');
+                this.ocspResponses = [
+                    await new Ocsp(this.certificate, issuer, ocspStapling).fetchStapledResponse(
+                        ocspStapling,
+                        signingTime,
+                    ),
+                ];
+            }
         }
+    }
+
+    private static timestampGenTime(token: pkijs.ContentInfo): Date {
+        const signedData = new pkijs.SignedData({ schema: token.content });
+        return pkijs.TSTInfo.fromBER(signedData.encapContentInfo.eContent!.getValue()).genTime;
     }
 
     private async validateTimestamp(
@@ -246,11 +281,11 @@ export class Signature {
         v2Payload: Uint8Array,
         sourceBox?: JUMBF.IBox,
         validationOptions?: CawgValidationOptions,
-    ): Promise<ValidationResult> {
-        this.validatedTimestamp = undefined;
+    ): Promise<{ result: ValidationResult; validatedTimestamp?: Date }> {
+        let validatedTimestamp: Date | undefined;
 
         const result = new ValidationResult();
-        if (!this.timestampTokens.length || !this.rawProtectedBucket) return result;
+        if (!this.timestampTokens.length || !this.rawProtectedBucket) return { result };
 
         // Validate single timestamp requirement per spec v2.1
         if (this.timestampTokens.length > 1) {
@@ -259,7 +294,7 @@ export class Signature {
                 sourceBox,
                 'Multiple timestamps are not allowed',
             );
-            return result;
+            return { result };
         }
 
         const timestampTrustAnchors =
@@ -329,7 +364,7 @@ export class Signature {
                     continue;
                 }
 
-                this.validatedTimestamp = tstInfo.genTime;
+                validatedTimestamp = tstInfo.genTime;
                 result.addInformational(trust, sourceBox);
 
                 // The trusted time must fall within the signing credential's validity period (spec 15.8)
@@ -350,7 +385,7 @@ export class Signature {
             }
         }
 
-        return result;
+        return { result, validatedTimestamp };
     }
 
     /** @internal */
@@ -395,18 +430,20 @@ export class Signature {
             ).getValue();
         }
 
-        const signingAlgorithm = Crypto.getSigningAlgorithmByOID(
+        const algorithm = resolveSignatureAlgorithm(
+            signerInfo.signatureAlgorithm,
             certificate.subjectPublicKeyInfo.algorithm.algorithmId,
-            signerHashAlgorithm,
             namedCurveOID,
+            signerHashAlgorithm,
+            certificate.subjectPublicKeyInfo.algorithm.algorithmParams,
         );
-        if (!signingAlgorithm) return false;
+        if (!algorithm || ('hash' in algorithm && algorithm.hash !== signerHashAlgorithm)) return false;
 
         return Crypto.verifySignature(
             new Uint8Array(payload),
             new Uint8Array(signerInfo.signature.getValue()),
             new Uint8Array(certificate.subjectPublicKeyInfo.toSchema().toBER()),
-            signingAlgorithm,
+            algorithm,
         );
     }
 
@@ -553,13 +590,18 @@ export class Signature {
 
         const result = new ValidationResult();
 
-        result.merge(
-            await this.validateTimestamp(payload, CBORBox.encoder.encode(this.signature), sourceBox, validationOptions),
+        const timestampResult = await this.validateTimestamp(
+            payload,
+            CBORBox.encoder.encode(this.signature),
+            sourceBox,
+            validationOptions,
         );
+        result.merge(timestampResult.result);
+        this.validatedTimestamp = timestampResult.validatedTimestamp;
         if (result.statusEntries.some(e => e.code === ValidationStatusCode.ClaimSignatureOutsideValidity)) {
             return result;
         }
-        const timestamp = this.validatedTimestamp ?? new Date();
+        const timestamp = timestampResult.validatedTimestamp ?? new Date();
 
         // Parse trust anchors from options or fall back to global TrustList for backwards compatibility
         const trustAnchors =
@@ -574,26 +616,100 @@ export class Signature {
         if (code === ValidationStatusCode.SigningCredentialTrusted) result.addInformational(code, sourceBox);
         else result.addError(code, sourceBox);
 
+        // Verified first so an invalid signature never triggers an online OCSP request
+        let signatureValid: boolean;
         try {
             const toBeSigned = new SigStructure('Signature1', this.rawProtectedBucket, payload).encode();
-
-            if (
-                await Crypto.verifySignature(
-                    toBeSigned,
-                    this.signature,
-                    new Uint8Array(this.certificate.publicKey.rawData),
-                    Algorithms.getCryptoAlgorithm(this.algorithm, this.certificate)!,
-                )
-            ) {
-                result.addInformational(ValidationStatusCode.ClaimSignatureValidated, sourceBox);
-            } else {
-                result.addError(ValidationStatusCode.ClaimSignatureMismatch, sourceBox);
-            }
+            signatureValid = await Crypto.verifySignature(
+                toBeSigned,
+                this.signature,
+                new Uint8Array(this.certificate.publicKey.rawData),
+                Algorithms.getCryptoAlgorithm(this.algorithm, this.certificate)!,
+            );
         } catch {
-            result.addError(ValidationStatusCode.ClaimSignatureMismatch, sourceBox);
+            signatureValid = false;
         }
 
+        if (code === ValidationStatusCode.SigningCredentialTrusted && signatureValid) {
+            const revocationCode = await this.validateRevocationStatus(
+                trustAnchors,
+                timestampResult.validatedTimestamp,
+                validationOptions,
+            );
+            if (revocationCode) {
+                if (Signature.isInformationalRevocationCode(revocationCode)) {
+                    result.addInformational(revocationCode, sourceBox);
+                } else {
+                    result.addError(revocationCode, sourceBox);
+                }
+            }
+        }
+
+        if (signatureValid) result.addInformational(ValidationStatusCode.ClaimSignatureValidated, sourceBox);
+        else result.addError(ValidationStatusCode.ClaimSignatureMismatch, sourceBox);
+
         return result;
+    }
+
+    private async validateRevocationStatus(
+        trustAnchors: X509Certificate[],
+        validatedTimestamp: Date | undefined,
+        validationOptions?: CawgValidationOptions,
+    ): Promise<ValidationStatusCode | undefined> {
+        if (!this.certificate) return undefined;
+
+        const attestedTime = validatedTimestamp ?? new Date();
+        const issuer = await this.findIssuer(
+            this.certificate,
+            [...this.chainCertificates, ...trustAnchors],
+            attestedTime,
+        );
+        if (!issuer) {
+            if (validatedTimestamp !== undefined && this.ocspResponses.length) {
+                return ValidationStatusCode.SigningCredentialOCSPRevoked;
+            }
+            return validationOptions?.ocsp?.checkOnline ?
+                    ValidationStatusCode.SigningCredentialOCSPInaccessible
+                :   undefined;
+        }
+
+        return new Ocsp(this.certificate, issuer, validationOptions?.ocsp ?? {}).evaluateRevocationStatus({
+            attestedTime,
+            hasTimestamp: validatedTimestamp !== undefined,
+            stapledResponses: this.ocspResponses,
+        });
+    }
+
+    /**
+     * Finds the issuer of a certificate among the candidates. AKI/SKI and subject names are not authenticated,
+     * so a candidate only qualifies when it actually verifies the certificate signature as a CA. Otherwise an injected
+     * certificate could supply OCSP responses for the signing certificate. Key identifier matches are tried first.
+     */
+    private async findIssuer(
+        certificate: X509Certificate,
+        candidates: X509Certificate[],
+        attestedTime: Date,
+    ): Promise<X509Certificate | undefined> {
+        const issuerName = pkijs.Certificate.fromBER(certificate.rawData).issuer;
+        const issuers = candidates.filter(candidate =>
+            issuerName.isEqual(pkijs.Certificate.fromBER(candidate.rawData).subject),
+        );
+        const orderedCandidates = [
+            ...issuers.filter(candidate => Signature.keyIdsMatch(certificate, candidate)),
+            ...issuers.filter(candidate => !Signature.keyIdsMatch(certificate, candidate)),
+        ];
+        for (const candidate of orderedCandidates) {
+            if (await this.validateChainCertificate(certificate, candidate, attestedTime, 0)) return candidate;
+        }
+        return undefined;
+    }
+
+    private static isInformationalRevocationCode(code: ValidationStatusCode): boolean {
+        return (
+            code === ValidationStatusCode.SigningCredentialNotRevoked ||
+            code === ValidationStatusCode.SigningCredentialOCSPSkipped ||
+            code === ValidationStatusCode.SigningCredentialOCSPInaccessible
+        );
     }
 
     /** @internal */
@@ -603,8 +719,6 @@ export class Signature {
         isUsedForManifestSigning: boolean,
     ): ValidationStatusCode {
         const rawCertificate = AsnConvert.parse(certificate.rawData, ASN1Certificate).tbsCertificate;
-
-        // TODO verify OCSP
 
         // Check various fields required by the C2PA specification
         if (rawCertificate.version !== ASN1Version.v3) return ValidationStatusCode.SigningCredentialInvalid;

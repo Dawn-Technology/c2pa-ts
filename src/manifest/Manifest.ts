@@ -1,5 +1,5 @@
 import { Asset } from '../asset';
-import { Signer } from '../cose';
+import { OcspStaplingOptions, Signer } from '../cose';
 import { HashAlgorithm } from '../crypto';
 import { Crypto } from '../crypto/Crypto';
 import * as JUMBF from '../jumbf';
@@ -222,7 +222,7 @@ export class Manifest implements ManifestComponent {
      * @param reference - The hashed reference to validate
      * @returns Promise resolving to true if the hash matches, false otherwise
      */
-    private async validateHashedReference(reference: HashedURI): Promise<boolean> {
+    public async validateHashedReference(reference: HashedURI): Promise<boolean> {
         const referencedComponent = this.getComponentByURL(reference.uri);
         const bytes = referencedComponent?.getBytes(this.claim);
         if (!bytes) return false;
@@ -321,7 +321,7 @@ export class Manifest implements ManifestComponent {
         }
 
         result.merge(await this.validateManifestRelationships());
-        result.merge(await this.validateIngredients());
+        result.merge(await this.validateIngredients(validationOptions));
 
         return result;
     }
@@ -693,9 +693,14 @@ export class Manifest implements ManifestComponent {
      * Prepares the manifest for signing and fills in the signature
      * @param privateKey - Private key in PKCS#8 format
      * @param timestampProvider - An optional timestamp provider to add an RFC3161 timestamp
+     * @param ocspStapling - An optional OCSP stapling configuration to embed a revocation response
      * @throws Error if manifest has no claim or signature
      */
-    public async sign(signer: Signer, timestampProvider?: TimestampProvider): Promise<void> {
+    public async sign(
+        signer: Signer,
+        timestampProvider?: TimestampProvider,
+        ocspStapling?: OcspStaplingOptions,
+    ): Promise<void> {
         if (!this.claim) throw new Error('Manifest does not have claim');
         if (!this.signature) throw new Error('Manifest does not have signature');
 
@@ -705,7 +710,7 @@ export class Manifest implements ManifestComponent {
             await this.updateHashedReference(reference);
         }
 
-        await this.signature.sign(signer, this.claim.getBytes(this.claim, true)!, timestampProvider);
+        await this.signature.sign(signer, this.claim.getBytes(this.claim, true)!, timestampProvider, ocspStapling);
     }
 
     /**
@@ -734,13 +739,12 @@ export class Manifest implements ManifestComponent {
      * Validates all ingredients in the manifest
      * @returns Promise resolving to ValidationResult
      */
-    private async validateIngredients(): Promise<ValidationResult> {
+    private async validateIngredients(validationOptions?: CawgValidationOptions): Promise<ValidationResult> {
         const result = new ValidationResult();
-        const ingredients = this.assertions?.getAssertionsByLabel(AssertionLabels.ingredient) ?? [];
+        const ingredients = this.assertions?.assertions.filter(a => a instanceof IngredientAssertion) ?? [];
 
         for (const ingredient of ingredients) {
-            if (!(ingredient instanceof IngredientAssertion)) continue;
-            result.merge(await this.validateSingleIngredient(ingredient));
+            result.merge(await this.validateSingleIngredient(ingredient, validationOptions));
         }
 
         return result;
@@ -751,9 +755,12 @@ export class Manifest implements ManifestComponent {
      * @param ingredient - The ingredient assertion to validate
      * @returns Promise resolving to ValidationResult
      */
-    private async validateSingleIngredient(ingredient: IngredientAssertion): Promise<ValidationResult> {
+    private async validateSingleIngredient(
+        ingredient: IngredientAssertion,
+        validationOptions?: CawgValidationOptions,
+    ): Promise<ValidationResult> {
         const result = new ValidationResult();
-        result.merge(await ingredient.validate(this));
+        result.merge(await ingredient.validate(this, validationOptions));
 
         if (!ingredient.activeManifest) {
             result.addInformational(ValidationStatusCode.IngredientUnknownProvenance, ingredient.sourceBox);
