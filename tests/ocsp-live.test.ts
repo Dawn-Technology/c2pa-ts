@@ -148,7 +148,7 @@ describe.skipIf(!LIVE_URL)('OCSP stapling: live responder', () => {
 
 describe('OCSP revocation: unresponsive responder', () => {
     it('reports inaccessible when the responder accepts the connection but never answers', async () => {
-        const server = createServer(() => undefined);
+        const server = createServer(socket => socket.resume());
         await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
         const { port } = server.address() as AddressInfo;
         try {

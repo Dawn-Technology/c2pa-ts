@@ -119,15 +119,20 @@ describe('OCSP stapling: signing round trip', () => {
 
 describe('OCSP stapling: malformed and unusual inputs', () => {
     it('reports malformed content when ocspVals is not an array of byte strings', () => {
-        const protectedBytes = CBORBox.encoder.encode({ 1: CoseAlgorithmIdentifier.ES256 });
+        const protectedBytes = CBORBox.encoder.encode({
+            1: CoseAlgorithmIdentifier.ES256,
+            33: [leaf.rawData, ca.rawData],
+        });
         const mock = new Uint8Array([0]);
+        const isMalformedOcsp = (error: unknown) =>
+            error instanceof MalformedContentError && error.message === 'Malformed OCSP responses';
         assert.throws(
             () => Signature.readFromJUMBFData([protectedBytes, { rVals: { ocspVals: [1] } }, null, mock]),
-            MalformedContentError,
+            isMalformedOcsp,
         );
         assert.throws(
             () => Signature.readFromJUMBFData([protectedBytes, { rVals: { ocspVals: { length: 1 } } }, null, mock]),
-            MalformedContentError,
+            isMalformedOcsp,
         );
     });
 

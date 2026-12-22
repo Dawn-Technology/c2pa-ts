@@ -22,6 +22,8 @@ serve() {
         openssl ocsp "$@" &
         echo $! > "$state/$name.pid"
         wait $! || true
+        # Back off so persistent startup failures do not spin.
+        sleep 1
     done
 }
 

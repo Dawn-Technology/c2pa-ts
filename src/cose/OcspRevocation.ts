@@ -320,8 +320,17 @@ export class Ocsp {
         if (cert.getExtension(BasicConstraintsExtension)?.ca) return false;
         // The responder signs the response, so its KeyUsage must allow digitalSignature (RFC 6960 4.2.2.2)
         const keyUsages = cert.getExtension(KeyUsagesExtension);
-        if (!keyUsages || !(keyUsages.usages & KeyUsageFlags.digitalSignature)) return false;
+        if (
+            !keyUsages ||
+            !(keyUsages.usages & KeyUsageFlags.digitalSignature) ||
+            (keyUsages.usages & KeyUsageFlags.keyCertSign)
+        ) {
+            return false;
+        }
         if (producedAt < cert.notBefore || producedAt > cert.notAfter) return false;
+        const responderIssuer = CertificateHelper.toPkiCertificate(cert).issuer;
+        const issuerSubject = CertificateHelper.toPkiCertificate(issuer).subject;
+        if (!responderIssuer.isEqual(issuerSubject)) return false;
         return cert.verify({ publicKey: issuer.publicKey, signatureOnly: true });
     }
 
@@ -329,11 +338,7 @@ export class Ocsp {
     private static async matchesResponderId(responderID: unknown, signer: X509Certificate): Promise<boolean> {
         const pkiSigner = CertificateHelper.toPkiCertificate(signer);
         if (responderID instanceof pkijs.RelativeDistinguishedNames) {
-            const subject = (pkiSigner.subject.toSchema() as asn1js.BaseBlock).toBER();
-            return BinaryHelper.bufEqual(
-                new Uint8Array((responderID.toSchema() as asn1js.BaseBlock).toBER()),
-                new Uint8Array(subject),
-            );
+            return pkiSigner.subject.isEqual(responderID);
         }
         if (responderID instanceof asn1js.OctetString) {
             const keyBytes = new Uint8Array(pkiSigner.subjectPublicKeyInfo.subjectPublicKey.valueBlock.valueHexView);
@@ -390,6 +395,7 @@ export class Ocsp {
         const pkiCertificate = CertificateHelper.toPkiCertificate(this.certificate);
         const pkiIssuer = CertificateHelper.toPkiCertificate(this.issuer);
 
+        let match: pkijs.SingleResponse | undefined;
         for (const single of basic.tbsResponseData.responses) {
             const hashName = CERT_ID_HASH_NAMES[single.certID.hashAlgorithm.algorithmId];
             if (!hashName) continue;
@@ -399,9 +405,12 @@ export class Ocsp {
                 hashAlgorithm: hashName,
                 issuerCertificate: pkiIssuer,
             });
-            if (Ocsp.certIdsMatch(expected, single.certID)) return single;
+            if (Ocsp.certIdsMatch(expected, single.certID)) {
+                if (match) return undefined;
+                match = single;
+            }
         }
-        return undefined;
+        return match;
     }
 
     /** Compares the CertID serialNumber and issuer hashes per RFC 6960 section 4.1.1. */

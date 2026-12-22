@@ -477,9 +477,10 @@ export class IngredientAssertion extends Assertion {
                                 ...this.claimSignature,
                                 uri: this.claimSignature.uri.replace(/^self#jumbf=c2pa\//, 'self#jumbf=/c2pa/'),
                             };
-                            const signatureComponent = ingredientManifest.getComponentByURL(advertised.uri);
+                            const signatureComponent = ingredientManifest.getComponentByURL(advertised.uri, true);
                             const claimSignatureComponent = ingredientManifest.getComponentByURL(
                                 ingredientManifest.claim.signatureRef,
+                                true,
                             );
                             if (
                                 !(signatureComponent instanceof Signature) ||
