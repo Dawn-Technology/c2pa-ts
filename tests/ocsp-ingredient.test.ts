@@ -40,7 +40,11 @@ const goodIngredient = { certificate: leaf, privateKey: readKey('leaf-good.key')
 const revokedIngredient = { certificate: readPem('leaf-revoked.pem'), privateKey: readKey('leaf-revoked.key') };
 
 /** Signs an ingredient manifest without a stapled response and an active manifest with one, and embeds both in a JPEG. */
-async function createAsset(ingredientSigner: { certificate: X509Certificate; privateKey: Uint8Array }) {
+async function createAsset(
+    ingredientSigner: { certificate: X509Certificate; privateKey: Uint8Array },
+    tamper?: (reference: { uri: string; hash: Uint8Array; algorithm: string }) => void,
+    omitClaimSignature = false,
+) {
     const { timestampProvider } = await loadTestCertificate({
         name: 'ES256 sample certificate',
         certificateFile: 'tests/fixtures/sample_es256.pem',
@@ -71,11 +75,13 @@ async function createAsset(ingredientSigner: { certificate: X509Certificate; pri
         hash: new Uint8Array(32),
         algorithm: 'SHA-256',
     };
-    ingredient.claimSignature = {
-        uri: `self#jumbf=/c2pa/${ingredientManifest.label}/c2pa.signature`,
-        hash: new Uint8Array(32),
-        algorithm: 'SHA-256',
-    };
+    if (!omitClaimSignature) {
+        ingredient.claimSignature = {
+            uri: `self#jumbf=/c2pa/${ingredientManifest.label}/c2pa.signature`,
+            hash: new Uint8Array(32),
+            algorithm: 'SHA-256',
+        };
+    }
     ingredient.validationResults = { activeManifest: { success: [], informational: [], failure: [] } };
     activeManifest.addAssertion(ingredient);
 
@@ -83,6 +89,10 @@ async function createAsset(ingredientSigner: { certificate: X509Certificate; pri
     await dataHash.updateWithAsset(asset);
 
     await ingredientManifest.sign(ingredientManifestSigner, timestampProvider);
+    if (ingredient.claimSignature) {
+        await ingredientManifest.updateHashedReference(ingredient.claimSignature);
+        tamper?.(ingredient.claimSignature);
+    }
     await activeManifest.sign(signer, timestampProvider, { transport: async () => stapled });
 
     await asset.writeManifestJUMBF(store.getBytes());
@@ -152,5 +162,30 @@ describe('OCSP revocation: ingredient manifests', () => {
         const result = await validate(revokedAsset);
 
         assert.ok(result.isValid, 'Validation result invalid');
+    });
+
+    it('rejects a mismatching claim signature digest', async () => {
+        const result = await validate(await createAsset(goodIngredient, ref => (ref.hash = new Uint8Array(32))));
+
+        const codes = result.statusEntries.filter(e => !e.success).map(e => e.code);
+        assert.ok(codes.includes(ValidationStatusCode.IngredientClaimSignatureMismatch), codes.join());
+        assert.ok(!result.statusEntries.some(e => e.code === ValidationStatusCode.IngredientClaimSignatureValidated));
+    });
+
+    it('rejects a v3 ingredient with an active manifest but no claim signature reference', async () => {
+        const result = await validate(await createAsset(goodIngredient, undefined, true));
+
+        const codes = result.statusEntries.filter(e => !e.success).map(e => e.code);
+        assert.ok(codes.includes(ValidationStatusCode.IngredientClaimSignatureMissing), codes.join());
+    });
+
+    it('rejects a claim signature reference that does not identify the claim signature', async () => {
+        const result = await validate(
+            await createAsset(goodIngredient, ref => (ref.uri = ref.uri.replace('c2pa.signature', 'c2pa.signaturX'))),
+        );
+
+        const codes = result.statusEntries.filter(e => !e.success).map(e => e.code);
+        assert.ok(codes.includes(ValidationStatusCode.IngredientClaimSignatureMissing), codes.join());
+        assert.ok(!result.statusEntries.some(e => e.code === ValidationStatusCode.IngredientClaimSignatureValidated));
     });
 });

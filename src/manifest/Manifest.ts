@@ -222,7 +222,7 @@ export class Manifest implements ManifestComponent {
      * @param reference - The hashed reference to validate
      * @returns Promise resolving to true if the hash matches, false otherwise
      */
-    private async validateHashedReference(reference: HashedURI): Promise<boolean> {
+    public async validateHashedReference(reference: HashedURI): Promise<boolean> {
         const referencedComponent = this.getComponentByURL(reference.uri);
         const bytes = referencedComponent?.getBytes(this.claim);
         if (!bytes) return false;

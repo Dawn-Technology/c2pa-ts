@@ -471,10 +471,24 @@ export class IngredientAssertion extends Assertion {
                     if (ingredientManifest?.claim) {
                         const claimBytes = ingredientManifest.claim.getBytes(ingredientManifest.claim);
                         if (claimBytes) {
-                            const signatureComponent = ingredientManifest.getComponentByURL(
+                            // The advertised reference must identify the ingredient claim's own signature
+                            // Some writers omit the leading slash (self#jumbf=c2pa/<label>/...)
+                            const advertised = {
+                                ...this.claimSignature,
+                                uri: this.claimSignature.uri.replace(/^self#jumbf=c2pa\//, 'self#jumbf=/c2pa/'),
+                            };
+                            const signatureComponent = ingredientManifest.getComponentByURL(advertised.uri);
+                            const claimSignatureComponent = ingredientManifest.getComponentByURL(
                                 ingredientManifest.claim.signatureRef,
                             );
-                            if (signatureComponent instanceof Signature) {
+                            if (
+                                !(signatureComponent instanceof Signature) ||
+                                signatureComponent !== claimSignatureComponent
+                            ) {
+                                result.addError(ValidationStatusCode.IngredientClaimSignatureMissing, this.sourceBox);
+                            } else if (!(await ingredientManifest.validateHashedReference(advertised))) {
+                                result.addError(ValidationStatusCode.IngredientClaimSignatureMismatch, this.sourceBox);
+                            } else {
                                 const signatureResult = await signatureComponent.validate(
                                     claimBytes,
                                     validationOptions,
@@ -494,11 +508,12 @@ export class IngredientAssertion extends Assertion {
                                             result.addError(entry.code, this.sourceBox, entry.explanation);
                                     }
                                 }
-                            } else {
-                                result.addError(ValidationStatusCode.IngredientClaimSignatureMissing, this.sourceBox);
                             }
                         }
                     }
+                } else if (this.version >= 3) {
+                    // v3 ingredients that embed a manifest shall also reference its claim signature
+                    result.addError(ValidationStatusCode.IngredientClaimSignatureMissing, this.sourceBox);
                 }
             } catch (error) {
                 if (error instanceof Error) {
