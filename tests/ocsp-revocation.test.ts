@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { X509Certificate } from '@peculiar/x509';
-import { describe, it } from 'bun:test';
+import { afterEach, describe, it, setSystemTime } from 'bun:test';
 import { Ocsp } from '../src/cose/OcspRevocation';
 import type { OcspEvaluationInput, OcspStaplingOptions } from '../src/cose/types';
 import { ValidationStatusCode } from '../src/manifest';
@@ -447,5 +447,34 @@ describe('OCSP revocation: c2pa-rs alignment (pinned)', () => {
             await online(good, responses.good, new Date(FIXTURE_THIS_UPDATE.getTime() - HOUR_MS)),
             ValidationStatusCode.SigningCredentialOCSPRevoked,
         );
+    });
+});
+
+describe('OCSP revocation: freshness clock', () => {
+    afterEach(() => setSystemTime());
+
+    // The clock is before thisUpdate when the request starts and after it once the responder has answered
+    const slowTransport = async () => {
+        setSystemTime(new Date(FIXTURE_THIS_UPDATE.getTime() + 1000));
+        return responses.good;
+    };
+    const startBeforeThisUpdate = () => setSystemTime(new Date(FIXTURE_THIS_UPDATE.getTime() - 1000));
+
+    it('judges an online response at the time it arrived', async () => {
+        startBeforeThisUpdate();
+        const code = await new Ocsp(good, ca, {
+            checkOnline: true,
+            clockSkewMs: 0,
+            responderUrl: 'http://localhost:9999/',
+            transport: slowTransport,
+        }).evaluateRevocationStatus({ attestedTime: new Date(), hasTimestamp: false, stapledResponses: [] });
+        assert.equal(code, ValidationStatusCode.SigningCredentialNotRevoked);
+    });
+
+    it('judges a response to staple at the time it arrived', async () => {
+        startBeforeThisUpdate();
+        const options = { clockSkewMs: 0, transport: slowTransport, responderUrl: 'http://localhost:9999/' };
+        const stapled = await new Ocsp(good, ca, options).fetchStapledResponse(options, new Date());
+        assert.deepEqual(stapled, responses.good);
     });
 });

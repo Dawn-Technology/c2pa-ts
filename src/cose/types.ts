@@ -59,8 +59,8 @@ export interface OcspEvaluationInput {
     attestedTime: Date;
     /** True when `attestedTime` is backed by a validated time-stamp */
     hasTimestamp: boolean;
-    /** Current time, at which an online response must be fresh. Independent of `attestedTime`. */
-    validationTime: Date;
+    /** Time at which a response must be fresh, independent of `attestedTime`. Defaults to the time of evaluation, after any online request. */
+    validationTime?: Date;
     /** DER encoded OCSP responses from the rVals header */
     stapledResponses: Uint8Array[];
 }

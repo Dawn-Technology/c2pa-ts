@@ -87,7 +87,6 @@ export class Ocsp {
         const url = options.responderUrl ?? this.getOcspUrl();
         if (!url) throw new Error('Signing certificate has no OCSP responder URL');
 
-        const validationTime = new Date();
         const request = await this.createOcspRequest();
         const transport = options.transport ?? Ocsp.defaultTransport(options.method);
         const response = await transport(
@@ -99,7 +98,6 @@ export class Ocsp {
         // The responder answers after attestedTime, so freshness is judged at fetch time, not at attestedTime
         const input: OcspEvaluationInput = {
             attestedTime,
-            validationTime,
             hasTimestamp: true,
             stapledResponses: [],
         };
@@ -470,7 +468,8 @@ export class Ocsp {
 
         // Freshness is judged at validation time with a clock-skew tolerance; attestedTime only orders the revocation
         // against the signing time. Unlike c2pa-rs, which compares strictly, a thisUpdate slightly ahead is tolerated.
-        const { validationTime } = input;
+        // Read after any transport call, so a thisUpdate produced while the request was in flight is not too new
+        const validationTime = input.validationTime ?? new Date();
         const upperBound = (single.nextUpdate ?? new Date(producedAt.getTime() + maxAgeMs)).getTime() + skewMs;
         const fresh =
             validationTime.getTime() >= single.thisUpdate.getTime() - skewMs && validationTime.getTime() < upperBound;
