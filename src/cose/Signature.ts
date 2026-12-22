@@ -708,8 +708,7 @@ export class Signature {
         return (
             code === ValidationStatusCode.SigningCredentialNotRevoked ||
             code === ValidationStatusCode.SigningCredentialOCSPSkipped ||
-            code === ValidationStatusCode.SigningCredentialOCSPInaccessible ||
-            code === ValidationStatusCode.SigningCredentialOCSPUnknown
+            code === ValidationStatusCode.SigningCredentialOCSPInaccessible
         );
     }
 

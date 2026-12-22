@@ -122,6 +122,14 @@ describe('OCSP stapling: signing round trip', () => {
         assert.ok(result.statusEntries.some(e => e.code === ValidationStatusCode.ClaimSignatureMismatch));
     });
 
+    it('reports an authenticated unknown response as an error, not informational', () => {
+        const isInformational = (
+            Signature as unknown as { isInformationalRevocationCode(code: ValidationStatusCode): boolean }
+        ).isInformationalRevocationCode;
+        assert.equal(isInformational(ValidationStatusCode.SigningCredentialOCSPUnknown), false);
+        assert.equal(isInformational(ValidationStatusCode.SigningCredentialOCSPInaccessible), true);
+    });
+
     it('embeds the stapled response in rVals and validates it as not revoked', async () => {
         const { signature, signer, timestampProvider } = await createSignature();
 
