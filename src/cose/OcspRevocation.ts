@@ -303,11 +303,7 @@ export class Ocsp {
     private static async matchesResponderId(responderID: unknown, signer: X509Certificate): Promise<boolean> {
         const pkiSigner = CertificateHelper.toPkiCertificate(signer);
         if (responderID instanceof pkijs.RelativeDistinguishedNames) {
-            const subject = (pkiSigner.subject.toSchema() as asn1js.BaseBlock).toBER();
-            return BinaryHelper.bufEqual(
-                new Uint8Array((responderID.toSchema() as asn1js.BaseBlock).toBER()),
-                new Uint8Array(subject),
-            );
+            return pkiSigner.subject.isEqual(responderID);
         }
         if (responderID instanceof asn1js.OctetString) {
             const keyBytes = new Uint8Array(pkiSigner.subjectPublicKeyInfo.subjectPublicKey.valueBlock.valueHexView);
