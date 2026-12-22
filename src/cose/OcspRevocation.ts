@@ -355,6 +355,7 @@ export class Ocsp {
         const pkiCertificate = CertificateHelper.toPkiCertificate(this.certificate);
         const pkiIssuer = CertificateHelper.toPkiCertificate(this.issuer);
 
+        let match: pkijs.SingleResponse | undefined;
         for (const single of basic.tbsResponseData.responses) {
             const hashName = CERT_ID_HASH_NAMES[single.certID.hashAlgorithm.algorithmId];
             if (!hashName) continue;
@@ -364,9 +365,12 @@ export class Ocsp {
                 hashAlgorithm: hashName,
                 issuerCertificate: pkiIssuer,
             });
-            if (Ocsp.certIdsMatch(expected, single.certID)) return single;
+            if (Ocsp.certIdsMatch(expected, single.certID)) {
+                if (match) return undefined;
+                match = single;
+            }
         }
-        return undefined;
+        return match;
     }
 
     /** Compares the CertID serialNumber and issuer hashes per RFC 6960 section 4.1.1. */
