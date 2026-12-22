@@ -323,7 +323,7 @@ export class Ocsp {
         if (
             !keyUsages ||
             !(keyUsages.usages & KeyUsageFlags.digitalSignature) ||
-            (keyUsages.usages & KeyUsageFlags.keyCertSign)
+            keyUsages.usages & KeyUsageFlags.keyCertSign
         ) {
             return false;
         }
